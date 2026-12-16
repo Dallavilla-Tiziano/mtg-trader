@@ -29,6 +29,20 @@ input,select,button{font:inherit;padding:6px 9px;border:1px solid var(--line);bo
 button{background:var(--accent);color:#fff;border:0;cursor:pointer}
 a{color:var(--accent)}
 .pill{display:inline-block;padding:1px 8px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-size:12px}
+.pill.high{border-color:var(--good);color:var(--good)}.pill.medium{border-color:var(--warn);color:var(--warn)}
+button.small,a.btn{font-size:12px;padding:3px 8px;border-radius:5px}a.btn{background:var(--accent);color:#fff;text-decoration:none}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+button:disabled{opacity:.55;cursor:default}
+header form{margin-left:auto}header input{width:200px}
+.chart{width:100%;max-width:760px;height:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.chart text{font-size:11px;fill:var(--quiet)}.chart .g{stroke:var(--line)}.chart .l1{fill:none;stroke:var(--accent);stroke-width:2}
+.chart .l2{fill:none;stroke:var(--warn);stroke-width:1.5;stroke-dasharray:4 3}.chart .bar{fill:var(--line)}
+.chart .mk{stroke:var(--good);stroke-dasharray:3 3}.chart .mkt{fill:var(--good)}
+.chart .band{fill:var(--accent);opacity:.15}.chart .fc{stroke:var(--accent);stroke-dasharray:5 4;stroke-width:2}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}@media (max-width:800px){.grid2{grid-template-columns:1fr}}
+.legend span{margin-right:14px;font-size:13px}.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+form.inline{display:inline}
+label.f{display:block;margin:10px 0 2px;font-weight:600}.help{color:var(--quiet);font-size:13px}
 </style>
 </head>
 <body>
@@ -36,11 +50,15 @@ a{color:var(--accent)}
 <nav>
 <a href="/" class="{{ 'on' if page=='today' }}">Today</a>
 <a href="/buy" class="{{ 'on' if page=='buy' }}">Buy</a>
+<a href="/basket" class="{{ 'on' if page=='basket' }}">Basket</a>
+<a href="/watchlist" class="{{ 'on' if page=='watchlist' }}">Watchlist</a>
 <a href="/orders" class="{{ 'on' if page=='orders' }}">Orders</a>
 <a href="/shop" class="{{ 'on' if page=='shop' }}">Shop</a>
 <a href="/history" class="{{ 'on' if page=='history' }}">History</a>
+<a href="/settings" class="{{ 'on' if page=='settings' }}">Settings</a>
 <a href="/logout">Log out</a>
-</nav></header>
+</nav>
+<form action="/search"><input name="q" placeholder="Find a card…" value="{{ q or '' }}"></form></header>
 <main>{% block body %}{% endblock %}</main>
 <script>
 // click a column header to sort; numbers use data-v when present
@@ -49,6 +67,13 @@ document.querySelectorAll('table.sort th').forEach((th,i)=>th.addEventListener('
   rows.sort((a,b)=>{const x=a.cells[i],y=b.cells[i];const va=x.dataset.v??x.innerText,vb=y.dataset.v??y.innerText;
     const na=parseFloat(va),nb=parseFloat(vb);const r=(!isNaN(na)&&!isNaN(nb))?na-nb:va.localeCompare(vb);return asc?r:-r;});
   th.dataset.asc=asc?'1':'0';rows.forEach(r=>tb.appendChild(r));}));
+</script>
+<script>
+// buttons with data-post send a small form in the background (basket, watchlist)
+document.addEventListener('click',async e=>{const b=e.target.closest('button[data-post]');if(!b)return;e.preventDefault();
+  const fd=new FormData();Object.entries(b.dataset).forEach(([k,v])=>{if(k!=='post'&&k!=='done')fd.append(k,v)});
+  b.disabled=true;try{const r=await fetch(b.dataset.post,{method:'POST',body:fd,credentials:'same-origin'});
+  b.textContent=r.ok?(b.dataset.done||'Done'):'Failed';}catch(err){b.textContent='Failed';b.disabled=false}});
 </script>
 {% block script %}{% endblock %}
 </body></html>

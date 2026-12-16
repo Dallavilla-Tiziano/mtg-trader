@@ -1,37 +1,52 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Buy ideas <span class="quiet">{{ date or "" }}</span></h1>
-<p class="quiet">Buy the cheapest Zero copy (sellers outside the US and Canada), resell at your autopricer's price
-(1 cent under the 3rd-cheapest). Profit is after the 8.54% Zero fee, the Safeguard fee, €{{ "%.2f"|format(ship_in) }} incoming
-shipping and the drop-off share. Prices can be a day old: open the card and check before buying.</p>
+<p class="quiet">Prices are what buyers see (Safeguard fee included), from CardTrader Zero sellers outside
+{{ s.slow_countries }}. Profit is after the Zero fee ({{ "%.2f"|format(s.zero_fee_rate*(1+s.vat)*100) }}% with VAT),
+€{{ "%.2f"|format(s.ship_in_per_card) }} incoming shipping per card and the drop-off share; you resell at your
+autopricer's price. Listings can be a day old: open the card before buying.</p>
+<details><summary>What the signals and confidence mean</summary><ul>
+<li><b>Underpriced</b>: the cheapest copy can be resold at your autopricer's price for a profit, on a steady ladder priced by at least 3 different sellers.</li>
+<li><b>Variant gap</b>: a Near Mint copy cheaper than the cheapest Slightly Played, or a foil cheaper than the non-foil.</li>
+<li><b>Supply drying up</b>: copies on sale falling for a week while the price and sales rise. Speculative.</li>
+<li><b>Sealed going out of print</b>: a sealed product getting dearer while fewer copies are on sale. Long hold.</li>
+<li><b>Confidence</b> counts four checks on the resale price: 10+ offers, 2+ weeks of history, today within 20% of its
+30-day median, steady over 14 days. 4 = high, 3 = medium, fewer = low (have a look only). Price history so far:
+{{ hist_days }} day{{ '' if hist_days == 1 else 's' }}.</li></ul></details>
 <div class="controls">
-  <input id="q" placeholder="Filter: card, set, language…" size="28">
-  <label>Max buy € <input id="maxp" type="number" value="50" style="width:80px"></label>
-  <label>Min profit € <input id="minp" type="number" value="1" step="0.5" style="width:70px"></label>
+  <input id="q" placeholder="Filter: card, set, language…" size="26">
+  <select id="kind"><option value="">All signals</option>{% for k, n in kinds|dictsort %}<option value="{{ k }}">{{ KIND_LABEL.get(k,k) }} ({{ n }})</option>{% endfor %}</select>
+  <select id="conf"><option value="">Any confidence</option><option value="hm" {{ 'selected' if has_conf }}>High or medium</option><option value="high">High</option></select>
+  <label>Max buy € <input id="maxp" type="number" value="{{ '%.0f'|format(s.max_buy) }}" style="width:75px"></label>
+  <label>Min profit € <input id="minp" type="number" value="{{ s.min_profit }}" step="0.5" style="width:65px"></label>
   <label><input id="nm" type="checkbox"> Near Mint only</label>
   <label><input id="en" type="checkbox"> English only</label>
   <span id="count" class="quiet"></span>
 </div>
-<div class="tablewrap"><table class="sort" id="t"><thead><tr><th>Card</th><th>Set</th><th>Condition</th><th>Lang</th><th>Foil</th>
-<th class="n">Buy</th><th class="n">Copies</th><th class="n">Next</th><th class="n">3rd</th><th class="n">Resale</th>
-<th class="n">Profit</th><th class="n">Margin</th><th class="n">Offers</th><th>From</th><th>Flags</th></tr></thead><tbody>
-{% for c in rows %}<tr data-buy="{{ c.buy_price }}" data-profit="{{ c.profit }}" data-cond="{{ c.condition }}" data-lang="{{ c.language }}">
-<td><a href="https://www.cardtrader.com/en/cards/{{ c.blueprint_id }}" target="_blank">{{ c.name }}</a></td>
-<td>{{ c.set_name }}</td><td>{{ 'sealed' if c.condition == '-' else c.condition }}</td><td>{{ '' if c.language == '-' else c.language }}</td><td>{{ 'foil' if c.foil=='foil' }}</td>
-<td class="n" data-v="{{ c.buy_price }}">€{{ "%.2f"|format(c.buy_price) }}</td><td class="n">{{ c.buy_qty }}</td>
-<td class="n" data-v="{{ c.next_price }}">€{{ "%.2f"|format(c.next_price) }}</td>
-<td class="n" data-v="{{ c.third_price }}">€{{ "%.2f"|format(c.third_price) }}</td>
-<td class="n" data-v="{{ c.resale_listing }}">€{{ "%.2f"|format(c.resale_listing) }}</td>
-<td class="n good" data-v="{{ c.profit }}">€{{ "%.2f"|format(c.profit) }}</td>
+<div class="tablewrap"><table class="sort" id="t"><thead><tr><th>Card</th><th>Set</th><th>Version</th><th>Signal</th>
+<th class="n">Buy</th><th class="n">Copies</th><th class="n">List at</th><th class="n">Profit</th><th class="n">Margin</th>
+<th class="n">Offers</th><th>From</th><th>Confidence</th><th>Why</th><th></th></tr></thead><tbody>
+{% for c in rows %}{% set k = (c.blueprint_id, c.condition, c.language, c.foil) %}
+<tr data-buy="{{ c.price }}" data-profit="{{ c.profit }}" data-cond="{{ c.condition }}" data-lang="{{ c.language }}" data-kind="{{ c.kind }}" data-conf="{{ c.confidence }}">
+<td><a href="{{ card_url(c.blueprint_id, c.condition, c.language, c.foil) }}">{{ c.name }}</a></td>
+<td>{{ c.set_name }}</td><td>{{ version(c.condition, c.language, c.foil) }}</td><td>{{ KIND_LABEL.get(c.kind, c.kind) }}</td>
+<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}</td><td class="n">{{ c.qty }}</td>
+<td class="n" data-v="{{ c.target }}">€{{ "%.2f"|format(c.target) }}</td>
+<td class="n {{ 'good' if c.profit > 0 else 'bad' }}" data-v="{{ c.profit }}">{{ c.profit|eur }}</td>
 <td class="n" data-v="{{ c.margin }}">{{ "%.0f"|format(c.margin*100) }}%</td><td class="n">{{ c.offers }}</td>
-<td>{{ c.buy_country }}</td><td>{% if c.variant_gap %}<span class="pill">NM under SP</span>{% endif %}</td></tr>{% endfor %}
+<td>{{ c.seller_country }}</td><td data-v="{{ c.score }}"><span class="pill {{ c.confidence }}">{{ c.confidence }}</span></td>
+<td class="wrap quiet" style="min-width:220px;font-size:13px">{{ c.detail }}</td>
+<td>{% if k in in_basket %}<span class="quiet">In basket</span>{% else %}<button class="small" data-post="/basket/add" data-blueprint_id="{{ c.blueprint_id }}"
+ data-condition="{{ c.condition }}" data-language="{{ c.language }}" data-foil="{{ c.foil }}" data-qty="1" data-done="In basket">+ Basket</button>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 {% endblock %}
 {% block script %}<script>
 const f=()=>{const q=document.getElementById('q').value.toLowerCase(),mx=parseFloat(document.getElementById('maxp').value)||1e9,
-mn=parseFloat(document.getElementById('minp').value)||0,nm=document.getElementById('nm').checked,en=document.getElementById('en').checked;let n=0;
-document.querySelectorAll('#t tbody tr').forEach(r=>{const ok=r.innerText.toLowerCase().includes(q)&&+r.dataset.buy<=mx&&+r.dataset.profit>=mn
-&&(!nm||r.dataset.cond==='Near Mint')&&(!en||r.dataset.lang==='en');r.style.display=ok?'':'none';n+=ok;});
+mn=parseFloat(document.getElementById('minp').value),nm=document.getElementById('nm').checked,en=document.getElementById('en').checked,
+kd=document.getElementById('kind').value,cf=document.getElementById('conf').value;let n=0;
+document.querySelectorAll('#t tbody tr').forEach(r=>{const c=r.dataset.conf;const ok=r.innerText.toLowerCase().includes(q)&&+r.dataset.buy<=mx
+&&(isNaN(mn)||+r.dataset.profit>=mn)&&(!nm||r.dataset.cond==='Near Mint')&&(!en||r.dataset.lang==='en')&&(!kd||r.dataset.kind===kd)
+&&(!cf||(cf==='high'?c==='high':(c==='high'||c==='medium')));r.style.display=ok?'':'none';n+=ok;});
 document.getElementById('count').textContent=n+' shown';};
-document.querySelectorAll('.controls input').forEach(i=>i.addEventListener('input',f));f();
+document.querySelectorAll('.controls input,.controls select').forEach(i=>i.addEventListener('input',f));f();
 </script>{% endblock %}

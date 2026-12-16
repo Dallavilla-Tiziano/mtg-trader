@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Basket</h1>
+<p class="quiet">The cards you picked, matched against today's live offers: cheapest Zero sellers outside {{ s.slow_countries }} first,
+then direct sellers if Zero does not have enough copies. Nothing is bought here: open each card on CardTrader and buy it there.</p>
+{% for e in errors %}<div class="alert">{{ e }}</div>{% endfor %}
+{% if lines %}
+<div class="cards">
+  <div class="card"><div class="sub">Zero</div><div class="big">€{{ "%.2f"|format(zero_sub) }}</div>
+    <div class="sub">{{ plural(zero_cards, 'card') }} + about €{{ "%.2f"|format(zero_cards * s.ship_in_per_card) }} incoming shipping</div></div>
+  <div class="card"><div class="sub">Direct</div><div class="big">€{{ "%.2f"|format(direct_sub) }}</div>
+    <div class="sub">plus each seller's own postage</div></div>
+  <div class="card"><div class="sub">Total landed cost</div><div class="big {{ 'bad' if total > s.cash_budget else '' }}">€{{ "%.2f"|format(total) }}</div>
+    <div class="sub">your cash budget: €{{ "%.0f"|format(s.cash_budget) }}</div></div>
+</div>
+
+<h2>By seller</h2>
+{% for g in groups %}
+<details open><summary><b>{{ g.user }}</b> {{ g.country }} · {{ 'Zero' if g.zero else 'direct' }} · {{ g.cards }} card{{ '' if g.cards == 1 else 's' }} · €{{ "%.2f"|format(g.subtotal) }}</summary>
+<table><tbody>{% for it in g["items"] %}<tr><td><a href="https://www.cardtrader.com/en/cards/{{ it.bp }}" target="_blank">{{ it.name }}</a></td><td>{{ it.version }}</td>
+<td class="n">{{ it.qty }} × €{{ "%.2f"|format(it.price) }}</td></tr>{% endfor %}</tbody></table></details>
+{% endfor %}
+
+<h2>Your list</h2>
+<div class="tablewrap"><table><thead><tr><th>Card</th><th>Set</th><th>Version</th><th class="n">Cheapest Zero now</th><th class="n">Found</th><th>Copies and price cap</th></tr></thead><tbody>
+{% for x in lines %}<tr><td><a href="{{ card_url(*x.k) }}">{{ x.name }}</a></td><td>{{ x.set_name }}</td><td>{{ version(x.k[1], x.k[2], x.k[3]) }}</td>
+<td class="n">{{ "€%.2f"|format(x.best) if x.best else "none" }}</td>
+<td class="n {{ 'bad' if x.missing }}">{{ x.found }} of {{ x.e.qty }}</td>
+<td><form method="post" action="/basket/set" class="inline">
+<input type="hidden" name="blueprint_id" value="{{ x.k[0] }}"><input type="hidden" name="condition" value="{{ x.k[1] }}">
+<input type="hidden" name="language" value="{{ x.k[2] }}"><input type="hidden" name="foil" value="{{ x.k[3] }}">
+<input name="qty" type="number" min="0" value="{{ x.e.qty }}" style="width:60px" title="0 removes it">
+<input name="max_price" type="number" step="0.01" min="0" value="{{ x.e.max_price or '' }}" placeholder="max €" style="width:80px">
+<button class="small">Update</button></form></td></tr>{% endfor %}
+</tbody></table></div>
+<p class="quiet">Set copies to 0 to remove a card.</p>
+{% else %}<p>Your basket is empty. Add cards from <a href="/buy">Buy</a> or from a card page.</p>{% endif %}
+{% endblock %}

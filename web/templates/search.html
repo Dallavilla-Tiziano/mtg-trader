@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Find a card</h1>
+<form action="/search" class="controls"><input name="q" value="{{ q }}" placeholder="Card or product name" size="34" autofocus><button>Search</button></form>
+{% if q and not rows %}<p class="quiet">Nothing found for "{{ q }}". The catalog fills in with the daily scan.</p>{% endif %}
+{% if rows %}<div class="tablewrap"><table class="sort"><thead><tr><th>Name</th><th>Set</th><th>No.</th><th>Rarity</th><th>Type</th></tr></thead><tbody>
+{% for r in rows %}<tr><td><a href="/card/{{ r.id }}">{{ r.name }}</a></td><td>{{ r.set_name }}</td><td>{{ r.collector_number }}</td>
+<td>{{ r.rarity }}</td><td>{{ r.category }}</td></tr>{% endfor %}</tbody></table></div>
+{% if rows|length == 100 %}<p class="quiet">First 100 results: type more of the name to narrow it down.</p>{% endif %}{% endif %}
+{% endblock %}

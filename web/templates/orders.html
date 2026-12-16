@@ -12,19 +12,23 @@
 <b>Ship by {{ o.ship_by.strftime('%a %d %b') }}</b> ({{ o.days_left }} day{{ '' if o.days_left == 1 else 's' }} left).
 Late orders are marked lost: every card is bought again at your cost and your account is suspended.</div>{% endif %}
 
-<details open><summary><b>Pick list</b> <span class="quiet">sorted by {{ sort }}; tick cards as you pull them (only in this browser)</span></summary>
+<details open><summary><b>Pick list</b> <span class="quiet">sorted by {{ sort }} (change it in Settings); tick cards as you pull them (only in this browser)</span></summary>
+{% if not o.has_location %}<p class="quiet">Tip: if you write each card's box or binder in the listing's private text field on CardTrader, it shows up here as a Location column.</p>{% endif %}
 <div class="tablewrap"><table class="sort picks" data-order="{{ o.id }}"><thead><tr><th>✓</th><th>Set</th><th class="n">No.</th><th>Card</th>
-<th>Condition</th><th>Lang</th><th>Foil</th><th class="n">Qty</th><th class="n">Price</th></tr></thead><tbody>
+<th>Condition</th><th>Lang</th><th>Foil</th><th class="n">Qty</th><th class="n">Price</th>{% if o.has_location %}<th>Location</th>{% endif %}
+<th class="n" title="Most a missing copy can cost you: marked as missing on CardTrader / not marked (double). From the Zero terms.">If missing: marked / not</th></tr></thead><tbody>
 {% for l in o.lines %}<tr><td><input type="checkbox" data-k="{{ o.id }}-{{ l.line }}"></td><td>{{ l.set_name }}</td>
 <td class="n" data-v="{{ l.collector_number }}">{{ l.collector_number }}</td><td>{{ l.name }}</td><td>{{ l.condition }}</td>
 <td>{{ l.language }}</td><td>{{ 'foil' if l.foil }}</td><td class="n">{{ l.qty }}</td>
-<td class="n" data-v="{{ l.price }}">€{{ "%.2f"|format(l.price or 0) }}</td></tr>{% endfor %}
+<td class="n" data-v="{{ l.price }}">€{{ "%.2f"|format(l.price or 0) }}</td>{% if o.has_location %}<td>{{ l.location or "" }}</td>{% endif %}
+<td class="n" data-v="{{ l.if_missing }}"><span class="quiet">€{{ "%.0f"|format(l.if_missing) }}</span> / <span class="{{ 'bad' if l.if_unmarked >= 30 else 'warn' }}">€{{ "%.0f"|format(l.if_unmarked) }}</span></td></tr>{% endfor %}
 </tbody></table></div></details>
 
 {% if o.zero %}
 <h2>Before you confirm shipment</h2>
 <ul>
-<li>Mark every missing or doubtful card on CardTrader first. Unmarked missing cards are charged at double the repurchase ceiling.</li>
+<li>Mark every missing or doubtful card on CardTrader first. A missing card is bought again from another seller at your cost,
+up to the ceiling in the table; for cards you did not mark, the ceiling doubles.</li>
 <li>Keep the cards in the sort order above; a badly sorted order can be billed as extra staff time.</li>
 <li>No single sleeves (8–10 cards per penny sleeve is fine); stacks of 40–80 cards between paper sheets.</li>
 <li>Toploaders only for cards over €100, at the bottom of the stack, with a note.</li>

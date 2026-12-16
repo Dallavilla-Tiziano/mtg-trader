@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Watchlist</h1>
+<p class="quiet">Cards you want to follow. Add one from its card page ("Watch this version"); <a href="/search">find a card</a>.
+Every item on the market gets its price saved each day, so a card's history is there even before you watch it.</p>
+{% if rows %}<div class="tablewrap"><table class="sort"><thead><tr><th>Card</th><th>Set</th><th>Version</th><th class="n">Floor</th><th class="n">3rd</th>
+<th class="n">7 days</th><th class="n">30 days</th><th class="n">30-day median</th><th class="n">Copies</th><th class="n">Sold 7d</th>
+<th class="n">In 14 days</th><th>Since</th><th></th></tr></thead><tbody>
+{% for r in rows %}{% set t = r.t %}<tr><td><a href="{{ card_url(*r.k) }}">{{ r.name }}</a></td><td>{{ r.set_name }}</td><td>{{ version(r.k[1], r.k[2], r.k[3]) }}</td>
+{% if t %}<td class="n">{{ "€%.2f"|format(t.floor) if t.floor else "none" }}</td><td class="n">{{ "€%.2f"|format(t.third_price) if t.third_price }}</td>
+<td class="n {{ 'good' if t.change_7d and t.change_7d > 0 else ('bad' if t.change_7d and t.change_7d < 0 else '') }}">{{ "%+.0f%%"|format(t.change_7d*100) if t.change_7d is not none }}</td>
+<td class="n">{{ "%+.0f%%"|format(t.change_30d*100) if t.change_30d is not none }}</td>
+<td class="n">{{ "€%.2f"|format(t.median_30d) if t.median_30d }}</td><td class="n">{{ t.copies }}</td><td class="n">{{ t.sold_7d }}</td>
+<td class="n">{% if t.forecast_14d %}€{{ "%.2f"|format(t.forecast_14d) }} <span class="quiet">({{ "%.2f"|format(t.forecast_low) }}–{{ "%.2f"|format(t.forecast_high) }})</span>{% else %}<span class="quiet">needs 3 weeks</span>{% endif %}</td>
+{% else %}<td colspan="8" class="quiet">Numbers appear after the next daily scan.</td>{% endif %}
+<td>{{ r.w.added_on or "" }}</td>
+<td><button class="small ghost" data-post="/watchlist/remove" data-blueprint_id="{{ r.k[0] }}" data-condition="{{ r.k[1] }}" data-language="{{ r.k[2] }}" data-foil="{{ r.k[3] }}" data-done="Removed">Remove</button></td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p>Your watchlist is empty.</p>{% endif %}
+{% endblock %}

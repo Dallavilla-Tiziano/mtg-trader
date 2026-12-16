@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Today</h1>
+{% if late %}<div class="alert high">{{ late }}</div>{% endif %}
 <div class="cards">
   <div class="card"><div class="sub">Market scan</div>
     {% if stats %}<div class="big">{{ "{:,}".format(stats.items) }} items</div>
-    <div class="sub">{{ stats.date }} · {{ "{:,}".format(stats.zero_offers) }} Zero offers · {{ stats.sets }} sets</div>
+    <div class="sub">{{ stats.date }} · {{ "{:,}".format(stats.zero_offers) }} Zero offers · {{ stats.sets }} sets
+      · price history {{ stats.history_days or 0 }} day{{ '' if stats.history_days == 1 else 's' }}</div>
     {% else %}<div class="big">No scan yet</div><div class="sub">The daily job has not run.</div>{% endif %}</div>
   <div class="card"><div class="sub">Buy ideas</div>
-    <div class="big">{{ stats.candidates if stats else 0 }}</div><div class="sub"><a href="/buy">See all</a></div></div>
+    <div class="big">{{ n_conf }} <span class="sub">confident</span></div>
+    <div class="sub">{{ n_buy }} in all · <a href="/buy">See all</a></div></div>
   {% for o in open_orders if o.zero %}
   <div class="card"><div class="sub">Zero order to ship</div>
     <div class="big {{ 'bad' if o.days_left is not none and o.days_left <= 1 else '' }}">{{ o.cards }} cards</div>
@@ -16,22 +19,34 @@
   {% endfor %}
   <div class="card"><div class="sub">Sold this week, not yet closed</div>
     <div class="big">{{ week.cards }} cards</div><div class="sub">€{{ "%.2f"|format(week.value) }} in {{ week.orders }} sales</div></div>
+  <div class="card"><div class="sub">Basket</div>
+    <div class="big">{{ plural(basket.cards, 'card') }}</div><div class="sub">{{ plural(basket.n, 'item') }} · budget €{{ "%.0f"|format(s.cash_budget) }} · <a href="/basket">open</a></div></div>
 </div>
 
-{% if alerts %}<h2>Shop alerts</h2>
+{% if alerts %}<h2>Alerts</h2>
 {% for a in alerts %}<div class="alert {{ a.level }}">{{ a.message }}</div>{% endfor %}{% endif %}
 
-<h2>Top buy ideas under €50</h2>
-{% if top %}
-<div class="tablewrap"><table class="sort"><thead><tr><th>Card</th><th>Set</th><th>Version</th>
-<th class="n">Buy</th><th class="n">Resale</th><th class="n">Profit</th><th class="n">Margin</th><th class="n">Offers</th></tr></thead><tbody>
-{% for c in top %}<tr><td><a href="https://www.cardtrader.com/en/cards/{{ c.blueprint_id }}" target="_blank">{{ c.name }}</a></td>
-<td>{{ c.set_name }}</td><td>{% if c.condition == '-' %}sealed{% else %}{{ c.condition }} · {{ c.language }}{{ ' · foil' if c.foil=='foil' }}{% endif %}</td>
-<td class="n">€{{ "%.2f"|format(c.buy_price) }}</td><td class="n">€{{ "%.2f"|format(c.resale_listing) }}</td>
-<td class="n good">€{{ "%.2f"|format(c.profit) }}</td><td class="n" data-v="{{ c.margin }}">{{ "%.0f"|format(c.margin*100) }}%</td>
-<td class="n">{{ c.offers }}</td></tr>{% endfor %}
-</tbody></table></div>
-{% else %}<p class="quiet">No buy ideas yet.</p>{% endif %}
+{% if ideas %}
+<h2>Best buy ideas under €{{ "%.0f"|format(s.max_buy) }} <span class="quiet">· €{{ "%.2f"|format(cash) }} of your €{{ "%.0f"|format(s.cash_budget) }} budget</span></h2>
+{% set rows = ideas %}{% include "_ideas.html" %}
+{% else %}
+<h2>Buy ideas to have a look at</h2>
+<p class="quiet">No idea reaches medium or high confidence yet: confidence needs about two weeks of price history
+({{ stats.history_days or 0 if stats else 0 }} day{{ '' if stats and stats.history_days == 1 else 's' }} so far).
+These have the profit but not the track record.</p>
+{% set rows = look %}{% include "_ideas.html" %}
+{% endif %}
+
+{% if sell_counts %}<h2>Your stock</h2>
+<p>{% for k, n in sell_counts|dictsort %}<a href="/shop#{{ k }}" class="pill">{{ KIND_LABEL.get(k, k) }}: {{ n }}</a> {% endfor %}</p>{% endif %}
+
+{% if movers %}<h2>Biggest moves this week <span class="quiet">(your stock, watchlist and recent ideas)</span></h2>
+<div class="tablewrap"><table><thead><tr><th>Card</th><th>Set</th><th>Version</th><th class="n">Floor</th><th class="n">7 days</th><th class="n">30 days</th><th class="n">Sold 7d</th></tr></thead><tbody>
+{% for t in movers %}<tr><td><a href="{{ card_url(t.blueprint_id, t.condition, t.language, t.foil) }}">{{ t.name }}</a></td><td>{{ t.set_name }}</td>
+<td>{{ version(t.condition, t.language, t.foil) }}</td><td class="n">{{ "€%.2f"|format(t.floor) if t.floor }}</td>
+<td class="n {{ 'good' if t.change_7d > 0 else 'bad' }}">{{ "%+.0f"|format(t.change_7d*100) }}%</td>
+<td class="n">{{ "%+.0f%%"|format(t.change_30d*100) if t.change_30d is not none }}</td><td class="n">{{ t.sold_7d }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
 
 <p class="quiet">Market data: {{ market_run.finished_at.strftime("%d %b %H:%M") ~ " UTC" if market_run else "never" }}.
 Orders: {{ orders_run.finished_at.strftime("%d %b %H:%M") ~ " UTC" if orders_run else "never" }}.

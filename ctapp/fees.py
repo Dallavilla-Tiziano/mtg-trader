@@ -60,9 +60,10 @@ def zero_fee(listing_price: float, rate: float = ZERO_FEE_RATE, vat: float = VAT
     return max(MIN_FEE, cents(listing_price * rate * (1 + vat)))
 
 
-def net_from_sale(listing_price: float, drop_off_per_card: float) -> float:
+def net_from_sale(listing_price: float, drop_off_per_card: float,
+                  rate: float = ZERO_FEE_RATE, vat: float = VAT) -> float:
     """What you keep from one Zero sale at this listing price."""
-    return cents(listing_price - zero_fee(listing_price)) - drop_off_per_card
+    return cents(listing_price - zero_fee(listing_price, rate, vat)) - drop_off_per_card
 
 
 def autopricer_listing(competitor_shown_prices: list[float]) -> float:
@@ -82,11 +83,12 @@ def autopricer_listing(competitor_shown_prices: list[float]) -> float:
 
 
 def flip_profit(buy_shown: float, resale_listing: float, ship_in_per_card: float,
-                drop_off_per_card: float) -> tuple[float, float]:
+                drop_off_per_card: float, rate: float = ZERO_FEE_RATE,
+                vat: float = VAT) -> tuple[float, float]:
     """Profit (EUR) and margin of buying one copy at buy_shown and reselling it at
     resale_listing through Zero."""
     landed = buy_shown + ship_in_per_card
-    profit = net_from_sale(resale_listing, drop_off_per_card) - landed
+    profit = net_from_sale(resale_listing, drop_off_per_card, rate, vat) - landed
     return profit, profit / landed if landed > 0 else math.nan
 
 
@@ -100,3 +102,36 @@ def ship_by(closed_at: dt.datetime, weekdays: int = ZERO_DEADLINE_WEEKDAYS) -> d
         if d.weekday() < 5:
             left -= 1
     return d
+
+
+def repurchase_ceiling(price: float, marked: bool = True) -> float:
+    """Most a missing card can cost you: CardTrader buys it again from another Zero
+    seller at your cost, up to this ceiling (Zero terms). Doubled if you did not
+    mark the card as missing before shipping."""
+    p = price
+    if p <= 2:
+        c = 10.0
+    elif p <= 10:
+        c = 10 + 1.25 * (p - 2)
+    elif p <= 20:
+        c = 10 + p
+    elif p <= 100:
+        c = 3 + 1.35 * p
+    else:
+        c = 13 + 1.25 * p
+    return round(c * (1 if marked else 2), 2)
+
+
+def profit_lines(buy_shown: float, resale_listing: float, s: dict) -> list[tuple[str, float]]:
+    """The profit sum step by step, for the card page."""
+    sg = safeguard(listing_from_shown(buy_shown) or buy_shown)
+    fee = zero_fee(resale_listing, s["zero_fee_rate"], s["vat"])
+    lines = [("You pay the seller's price plus the Safeguard fee", -buy_shown),
+             (f"  of which Safeguard fee (buyer side)", -sg),
+             ("Incoming Zero shipping, per card", -s["ship_in_per_card"]),
+             ("You resell at (your autopricer's price)", resale_listing),
+             (f"Zero fee {s['zero_fee_rate']*100:.1f}% + VAT {s['vat']*100:.0f}%, at least €0.01", -fee),
+             ("Share of the drop-off cost", -s["drop_off_per_card"])]
+    profit = -buy_shown - s["ship_in_per_card"] + resale_listing - fee - s["drop_off_per_card"]
+    lines.append(("Profit per card", profit))
+    return lines

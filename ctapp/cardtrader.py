@@ -82,9 +82,18 @@ class CardTrader:
         return self.get("/products/export", timeout=180)
 
     def seller_orders(self, max_pages: int = 60, page_size: int = 100):
+        return self.orders("seller", max_pages, page_size)
+
+    def blueprint_offers(self, blueprint_id: int):
+        """Today's offers for one card (all conditions, languages and sellers)."""
+        data = self.get("/marketplace/products", {"blueprint_id": blueprint_id}, timeout=30)
+        return data.get(str(blueprint_id), []) if isinstance(data, dict) else data
+
+    def orders(self, role: str = "seller", max_pages: int = 60, page_size: int = 100):
+        """Your orders as 'seller' or 'buyer', newest first."""
         out = []
         for page in range(1, max_pages + 1):
-            batch = self.get("/orders", {"limit": page_size, "page": page, "order_as": "seller"})
+            batch = self.get("/orders", {"limit": page_size, "page": page, "order_as": role})
             if not batch:
                 break
             out += batch

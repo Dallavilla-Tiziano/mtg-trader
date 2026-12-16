@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>{{ name }} <span class="quiet">{{ set_name }}</span></h1>
+<p><a href="https://www.cardtrader.com/en/cards/{{ bp }}" target="_blank">Open on CardTrader</a>
+{% if sel %} · <b>{{ version(sel[1], sel[2], sel[3]) }}</b>
+· {% if watched %}<span class="quiet">On your watchlist</span> <button class="small ghost" data-post="/watchlist/remove" data-blueprint_id="{{ sel[0] }}" data-condition="{{ sel[1] }}" data-language="{{ sel[2] }}" data-foil="{{ sel[3] }}" data-done="Removed">Remove</button>
+{% else %}<button class="small" data-post="/watchlist/add" data-blueprint_id="{{ sel[0] }}" data-condition="{{ sel[1] }}" data-language="{{ sel[2] }}" data-foil="{{ sel[3] }}" data-done="Watching">Watch this version</button>{% endif %}
+{% if in_basket %}<span class="quiet">In basket</span>{% else %}<button class="small" data-post="/basket/add" data-blueprint_id="{{ sel[0] }}" data-condition="{{ sel[1] }}" data-language="{{ sel[2] }}" data-foil="{{ sel[3] }}" data-qty="1" data-done="In basket">+ Basket</button>{% endif %}
+{% endif %}</p>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+
+<div class="grid2">
+<div>
+<h2>Today's ladder <span class="quiet">Zero sellers outside {{ s.slow_countries }}</span></h2>
+{% if ladder %}{{ ladder }}{% else %}<p class="quiet">No Zero offers for this version today.</p>{% endif %}
+{% if v %}<div class="tablewrap" style="max-height:330px;overflow:auto;margin-top:8px"><table><thead><tr><th class="n">Price</th><th class="n">Copies</th><th>Seller</th><th>Country</th><th>Zero</th></tr></thead><tbody>
+{% for x in v.mine %}<tr><td class="n good">€{{ "%.2f"|format(x[0]) }}</td><td class="n">{{ x[1] }}</td><td><b>you</b></td><td>{{ x[3] }}</td><td>{{ 'yes' if x[4] }}</td></tr>{% endfor %}
+{% for x in v.zero[:25] %}<tr><td class="n">€{{ "%.2f"|format(x[0]) }}</td><td class="n">{{ x[1] }}</td><td>{{ x[2] }}</td><td>{{ x[3] }}</td><td>yes</td></tr>{% endfor %}
+{% for x in v.other[:10] %}<tr class="quiet"><td class="n">€{{ "%.2f"|format(x[0]) }}</td><td class="n">{{ x[1] }}</td><td>{{ x[2] }}</td><td>{{ x[3] }}</td><td>{{ 'yes (ignored country)' if x[4] else 'no' }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+</div>
+<div>
+<h2>Profit if you buy the cheapest copy now</h2>
+{% if lines %}<table>{% for label, v_ in lines %}<tr class="{{ 'quiet' if label.startswith('  ') }}"><td class="wrap">{{ label }}</td>
+<td class="n {{ 'good' if loop.last and v_ > 0 else ('bad' if loop.last else '') }}"><b>{% if loop.last %}{{ "€%.2f"|format(v_) }}{% else %}{{ "%+.2f"|format(v_) }}{% endif %}</b></td></tr>{% endfor %}</table>
+<p class="quiet">Your autopricer would list at €{{ "%.2f"|format(resale) }}: 1 cent under the 3rd-cheapest shown price, with the Safeguard fee taken off.</p>
+{% else %}<p class="quiet">Needs at least 2 Zero offers.</p>{% endif %}
+
+<h2>Other versions today</h2>
+<div class="tablewrap" style="max-height:330px;overflow:auto"><table><thead><tr><th>Version</th><th class="n">Zero floor</th><th class="n">Offers</th><th class="n">Copies</th><th class="n">Any seller</th></tr></thead><tbody>
+{% for k, x in variants %}<tr class="{{ 'on' if k == sel }}"><td><a href="{{ card_url(k[0], k[1], k[2], k[3]) }}">{{ '▸ ' if k == sel }}{{ version(k[1], k[2], k[3]) }}</a>{% if x.mine %} <span class="pill">yours: {{ x.mine }}</span>{% endif %}</td>
+<td class="n">{{ "€%.2f"|format(x.floor) if x.floor }}</td><td class="n">{{ x.offers }}</td><td class="n">{{ x.copies }}</td>
+<td class="n quiet">{{ "€%.2f"|format(x.any_floor) if x.any_floor }}</td></tr>{% endfor %}
+</tbody></table></div>
+</div>
+</div>
+
+<h2>Price history <span class="quiet">{{ n_hist }} day{{ '' if n_hist == 1 else 's' }} saved</span></h2>
+{% if chart %}<p class="legend"><span><i style="background:var(--accent)"></i>cheapest Zero price</span>
+<span><i style="background:var(--warn)"></i>3rd-cheapest (what your autopricer follows)</span><span><i style="background:var(--line);height:9px"></i>copies on sale</span>
+{% if fc %}<span><i style="background:var(--accent);opacity:.3;height:9px"></i>14-day projection</span>{% endif %}</p>{{ chart }}
+{% else %}<p class="quiet">The app saves every item's price once a day; the chart appears from the second day.</p>{% endif %}
+{% if fc %}<p>Trend projection for {{ fc[0].strftime('%d %b') }}: <b>€{{ "%.2f"|format(fc[1]) }}</b>
+<span class="quiet">(80% range €{{ "%.2f"|format(fc[2]) }}–€{{ "%.2f"|format(fc[3]) }}). A straight-line trend over the last 30 days,
+slowed down because prices rarely keep trending. A guide, not a promise.</span></p>
+{% elif n_hist %}<p class="quiet">A trend projection appears after 3 weeks of history.</p>{% endif %}
+{% if series %}<details><summary>Day by day</summary><div class="tablewrap"><table><thead><tr><th>Date</th><th class="n">Floor</th><th class="n">3rd</th><th class="n">Offers</th><th class="n">Copies</th><th class="n">Est. sold</th></tr></thead><tbody>
+{% for p in series %}<tr><td>{{ p.date }}</td><td class="n">{{ "€%.2f"|format(p.floor) if p.floor else "none" }}</td><td class="n">{{ "€%.2f"|format(p.p3) if p.p3 }}</td>
+<td class="n">{{ p.offers }}</td><td class="n">{{ p.copies }}</td><td class="n">{{ p.sold }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
+
+{% if sigs %}<h2>Signals in the last 30 days</h2>
+<div class="tablewrap"><table><thead><tr><th>Date</th><th>Version</th><th>Signal</th><th class="n">Price</th><th class="n">Target</th><th class="n">Profit</th><th>Confidence</th><th>Why</th></tr></thead><tbody>
+{% for r in sigs %}<tr><td>{{ r.date }}</td><td>{{ version(r.condition, r.language, r.foil) }}</td><td>{{ KIND_LABEL.get(r.kind, r.kind) }}</td>
+<td class="n">{{ "€%.2f"|format(r.price) if r.price is not none }}</td><td class="n">{{ "€%.2f"|format(r.target) if r.target is not none }}</td>
+<td class="n">{{ "€%.2f"|format(r.profit) if r.profit is not none }}</td><td><span class="pill {{ r.confidence }}">{{ r.confidence }}</span></td><td class="wrap quiet">{{ r.detail }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+
+{% if mine %}<h2>Your listings of this card</h2>
+<div class="tablewrap"><table><thead><tr><th>Version</th><th class="n">Qty</th><th class="n">Your price</th><th class="n">Rule price</th><th>Status</th><th class="n">Your cost</th><th>Last sold</th><th>Location</th></tr></thead><tbody>
+{% for r in mine %}<tr><td>{{ version(r.condition, r.language, r.foil) }}</td><td class="n">{{ r.qty }}</td><td class="n">€{{ "%.2f"|format(r.my_price) }}</td>
+<td class="n">{{ "€%.2f"|format(r.rule_price) if r.rule_price is not none }}</td><td>{{ r.status }}</td><td class="n">{{ "€%.2f"|format(r.unit_cost) if r.unit_cost }}</td>
+<td>{{ r.last_sale or "" }}</td><td>{{ r.location or "" }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endblock %}

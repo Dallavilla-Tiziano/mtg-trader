@@ -1,27 +1,88 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>History</h1>
+<p class="quiet">From your CardTrader orders as seller and as buyer. Fees per sale are CardTrader's own figures, split over the cards of
+each order; the drop-off share is €{{ "%.2f"|format(s.drop_off_eur) }} per weekly Zero parcel. A card's cost is known only if you bought
+it on CardTrader ({{ n_known_cost }} sale lines so far).</p>
 <div class="cards">
-  <div class="card"><div class="sub">Sales recorded</div><div class="big">€{{ "%.2f"|format(totals.subtotal) }}</div>
-    <div class="sub">{{ totals.cards }} cards in {{ totals.orders }} orders</div></div>
-  <div class="card"><div class="sub">Fees paid</div><div class="big">€{{ "%.2f"|format(totals.fee) }}</div>
-    <div class="sub">{{ "%.1f"|format(100*totals.fee/totals.subtotal if totals.subtotal else 0) }}% of sales</div></div>
-  <div class="card"><div class="sub">You kept</div><div class="big">€{{ "%.2f"|format(totals.subtotal - totals.fee) }}</div>
-    <div class="sub">before the drop-off cost</div></div>
+  <div class="card"><div class="sub">Sales</div><div class="big">€{{ "%.2f"|format(tot.value) }}</div><div class="sub">{{ "%.0f"|format(tot.cards) }} cards</div></div>
+  <div class="card"><div class="sub">Fees and drop-off</div><div class="big">€{{ "%.2f"|format(tot.fee + tot.drop) }}</div>
+    <div class="sub">fees €{{ "%.2f"|format(tot.fee) }} · drop-off €{{ "%.2f"|format(tot.drop) }}</div></div>
+  <div class="card"><div class="sub">Missing cards</div><div class="big {{ 'bad' if tot.lost }}">€{{ "%.2f"|format(tot.lost + tot.surcharge) }}</div>
+    <div class="sub">lost sales €{{ "%.2f"|format(tot.lost) }} · repurchase surcharges €{{ "%.2f"|format(tot.surcharge) }}</div></div>
+  <div class="card"><div class="sub">You kept</div><div class="big">€{{ "%.2f"|format(tot.net) }}</div><div class="sub">from sales, after all of the above</div></div>
+  <div class="card"><div class="sub">Bought on CardTrader</div><div class="big">€{{ "%.2f"|format(tot.bought) }}</div><div class="sub">{{ "%.0f"|format(tot.bought_cards) }} cards, shipping included</div></div>
 </div>
+
+<h2>Cash</h2>
+<div class="cards">
+  <div class="card"><div class="sub">Pending</div><div class="big">€{{ "%.2f"|format(pend_total) }}</div>
+    <div class="sub">{{ pending|length }} order{{ '' if pending|length == 1 else 's' }} shipped, not yet credited</div></div>
+  <div class="card"><div class="sub">Held back from withdrawal</div><div class="big">€{{ "%.2f"|format(held_back) }}</div>
+    <div class="sub">25% of pending Zero orders</div></div>
+  <div class="card"><div class="sub">Credited, last 30 days</div><div class="big">€{{ "%.2f"|format(credited_30) }}</div>
+    <div class="sub">CardTrader's API does not show your balance: check it on the site</div></div>
+</div>
+
+{% if slow %}<h2>Missing cards per Zero order <span class="quiet">(over 20% non-compliant gives the SLOW label)</span></h2>
+<div class="tablewrap"><table><thead><tr><th>Closed</th><th>Order</th><th>State</th><th class="n">Cards</th><th class="n">Missing</th><th class="n">Share</th></tr></thead><tbody>
+{% for x in slow %}<tr><td>{{ x.o.paid_at.strftime('%Y-%m-%d') }}</td><td>{{ x.o.code }}</td><td>{{ x.o.state }}</td><td class="n">{{ x.cards }}</td>
+<td class="n">{{ x.missing }}</td><td class="n {{ 'bad' if x.share > 0.2 else ('warn' if x.share > 0.1 else '') }}">{{ "%.0f"|format(x.share*100) }}%</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+
 <h2>By week</h2>
-<div class="tablewrap"><table class="sort"><thead><tr><th>Week</th><th class="n">Orders</th><th class="n">Zero</th><th class="n">Cards</th>
-<th class="n">Sales</th><th class="n">Fees</th><th class="n">Kept</th></tr></thead><tbody>
-{% for w in weeks %}<tr><td>{{ w.week }}</td><td class="n">{{ w.orders }}</td><td class="n">{{ w.zero }}</td><td class="n">{{ w.cards }}</td>
-<td class="n">€{{ "%.2f"|format(w.subtotal) }}</td><td class="n">€{{ "%.2f"|format(w.fee) }}</td>
-<td class="n">€{{ "%.2f"|format(w.subtotal - w.fee) }}</td></tr>{% endfor %}
+<div class="tablewrap"><table class="sort"><thead><tr><th>Week</th><th class="n">Cards sold</th><th class="n">Sales</th><th class="n">Fees</th>
+<th class="n">Drop-off</th><th class="n">Missing</th><th class="n">Kept</th><th class="n">Bought</th><th class="n">Profit on bought cards</th></tr></thead><tbody>
+{% for w in weeks %}<tr><td>{{ w.week }}</td><td class="n">{{ "%.0f"|format(w.cards) }}</td><td class="n">€{{ "%.2f"|format(w.value) }}</td>
+<td class="n">€{{ "%.2f"|format(w.fee) }}</td><td class="n">€{{ "%.2f"|format(w.drop) }}</td>
+<td class="n {{ 'bad' if w.lost }}">{{ "€%.2f"|format(w.lost + w.surcharge) if w.lost or w.surcharge }}</td>
+<td class="n">€{{ "%.2f"|format(w.net) }}</td><td class="n">{{ "€%.2f"|format(w.bought) if w.bought }}</td>
+<td class="n {{ 'good' if w.profit > 0 else ('bad' if w.profit < 0 else '') }}">{{ w.profit|eur if w.profit }}</td></tr>{% endfor %}
 </tbody></table></div>
-<h2>Latest orders</h2>
-<div class="tablewrap"><table class="sort"><thead><tr><th>Closed</th><th>Code</th><th>Type</th><th>State</th>
-<th class="n">Cards</th><th class="n">Sales</th><th class="n">Fee</th><th>Sent</th><th>Paid out</th></tr></thead><tbody>
-{% for o in orders %}<tr><td>{{ o.paid_at.strftime('%Y-%m-%d') }}</td><td>{{ o.code }}</td><td>{{ 'Zero' if o.zero else 'Direct' }}</td>
-<td>{{ o.state }}</td><td class="n">{{ o.cards }}</td><td class="n">€{{ "%.2f"|format(o.subtotal or 0) }}</td>
-<td class="n">€{{ "%.2f"|format(o.fee or 0) }}</td><td>{{ o.sent_at.strftime('%Y-%m-%d') if o.sent_at }}</td>
-<td>{{ o.credit_at.strftime('%Y-%m-%d') if o.credit_at }}</td></tr>{% endfor %}
+
+<div class="grid2">
+<div><h2>By set <span class="quiet">top 20, kept</span></h2>
+<table class="sort"><thead><tr><th>Set</th><th class="n">Cards</th><th class="n">Kept</th></tr></thead><tbody>
+{% for name, x in by_set %}<tr><td class="wrap">{{ name }}</td><td class="n">{{ x[0] }}</td><td class="n">€{{ "%.2f"|format(x[1]) }}</td></tr>{% endfor %}</tbody></table></div>
+<div><h2>By card <span class="quiet">top 20, kept</span></h2>
+<table class="sort"><thead><tr><th>Card</th><th class="n">Copies</th><th class="n">Kept</th></tr></thead><tbody>
+{% for k, x in by_card %}<tr><td class="wrap">{{ k[0] }} <span class="quiet">{{ k[1] }}</span></td><td class="n">{{ x[0] }}</td><td class="n">€{{ "%.2f"|format(x[1]) }}</td></tr>{% endfor %}</tbody></table></div>
+</div>
+
+<h2>Track record of buy ideas <span class="quiet">last 90 days</span></h2>
+{% if outs %}<p>{{ tr.n }} ideas checked against today's market: {{ tr.holds }} would still make at least €{{ "%.2f"|format(s.min_profit) }}
+if you had bought at the suggested price and listed today; you bought {{ tr.bought }}.</p>
+<div class="tablewrap" style="max-height:420px;overflow:auto"><table class="sort"><thead><tr><th>Suggested</th><th>Card</th><th>Signal</th><th>Confidence</th>
+<th class="n">Buy then</th><th class="n">Profit then</th><th class="n">Floor now</th><th class="n">Profit now</th><th>Bought</th><th>Sold</th></tr></thead><tbody>
+{% for r in outs %}<tr><td>{{ r.date }}</td><td><a href="{{ card_url(r.blueprint_id, r.condition, r.language, r.foil) }}">{{ r.name }}</a> <span class="quiet">{{ version(r.condition, r.language, r.foil) }}</span></td>
+<td>{{ KIND_LABEL.get(r.kind, r.kind) }}</td><td><span class="pill {{ r.confidence }}">{{ r.confidence }}</span></td>
+<td class="n">€{{ "%.2f"|format(r.price) }}</td><td class="n">{{ "€%.2f"|format(r.profit) if r.profit is not none }}</td>
+<td class="n">{{ "€%.2f"|format(r.floor_now) if r.floor_now else "none" }}</td>
+<td class="n {{ 'good' if r.profit_now and r.profit_now >= s.min_profit else 'bad' }}">{{ r.profit_now|eur if r.profit_now is not none }}</td>
+<td>{{ 'yes' if r.bought }}</td><td>{{ 'yes' if r.sold }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p class="quiet">Starts the day after the first scan with the new signals.</p>{% endif %}
+
+{% if charges %}<h2>Missing cards</h2>
+<div class="tablewrap"><table class="sort"><thead><tr><th>Date</th><th>Order</th><th>Card</th><th>Set</th><th class="n">Copies</th><th class="n">Lost sale</th><th class="n">Surcharge</th></tr></thead><tbody>
+{% for x in charges %}<tr><td>{{ x.date }}</td><td>{{ x.code }}</td><td>{{ x.name }}</td><td>{{ x.set_name }}</td><td class="n">{{ x.qty }}</td>
+<td class="n">€{{ "%.2f"|format(x.lost_sale) }}</td><td class="n">€{{ "%.2f"|format(x.surcharge) }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+
+<h2>Sales <span class="quiet">latest 150 lines</span></h2>
+<div class="tablewrap" style="max-height:480px;overflow:auto"><table class="sort"><thead><tr><th>Date</th><th>Order</th><th>Type</th><th>Card</th><th>Set</th>
+<th class="n">Qty</th><th class="n">Price</th><th class="n">Fee</th><th class="n">Drop-off</th><th class="n">Kept</th><th class="n">Your cost</th><th class="n">Profit</th></tr></thead><tbody>
+{% for x in sales %}<tr><td>{{ x.date }}</td><td>{{ x.code }}</td><td>{{ 'Zero' if x.zero else 'Direct' }}</td><td>{{ x.name }}</td><td>{{ x.set_name }}</td>
+<td class="n">{{ x.qty }}</td><td class="n">€{{ "%.2f"|format(x.price) }}</td><td class="n">€{{ "%.3f"|format(x.fee) }}</td>
+<td class="n">€{{ "%.3f"|format(x.drop_off) }}</td><td class="n">€{{ "%.2f"|format(x.net) }}</td>
+<td class="n">{{ "€%.2f"|format(x.cost) if x.cost is not none }}</td>
+<td class="n {{ 'good' if x.profit and x.profit > 0 else ('bad' if x.profit is not none else '') }}">{{ x.profit|eur if x.profit is not none }}</td></tr>{% endfor %}
+</tbody></table></div>
+
+<h2>Purchases <span class="quiet">latest 150 lines</span></h2>
+<div class="tablewrap" style="max-height:480px;overflow:auto"><table class="sort"><thead><tr><th>Date</th><th>Order</th><th>Type</th><th>Card</th><th>Set</th>
+<th class="n">Qty</th><th class="n">Price</th><th class="n">Shipping per card</th><th class="n">Cost per copy</th></tr></thead><tbody>
+{% for x in purchases %}<tr><td>{{ x.date }}</td><td>{{ x.code }}</td><td>{{ 'Zero' if x.zero else 'Direct' }}</td><td>{{ x.name }}</td><td>{{ x.set_name }}</td>
+<td class="n">{{ x.qty }}</td><td class="n">€{{ "%.2f"|format(x.price) }}</td><td class="n">€{{ "%.2f"|format(x.shipping) }}</td>
+<td class="n">€{{ "%.2f"|format(x.unit_cost) }}</td></tr>{% endfor %}
 </tbody></table></div>
 {% endblock %}

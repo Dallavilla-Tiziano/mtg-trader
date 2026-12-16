@@ -14,10 +14,13 @@ concurrency: market-scan
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       CARDTRADER_TOKEN: ${{ secrets.CARDTRADER_TOKEN }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      APP_URL: https://mtg-trader-gray.vercel.app
       SNAPSHOT_DIR: data/offers
     steps:
       - uses: actions/checkout@v4
@@ -25,8 +28,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
-      # yesterday's offers, needed to estimate what sold since then
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-scan.txt
+      # yesterday's offers, needed to estimate what sold since then (the prices themselves are in the database)
       - uses: actions/cache/restore@v4
         with:
           path: data/offers
@@ -39,3 +43,6 @@ jobs:
         with:
           path: data/offers
           key: offers-${{ github.run_id }}
+      - name: Morning digest
+        if: success()
+        run: python -m ctapp digest

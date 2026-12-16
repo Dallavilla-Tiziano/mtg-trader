@@ -1,21 +1,47 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Shop</h1>
-<p class="quiet">Your listings against your autopricer's rule: 1 cent under the 3rd-cheapest Zero seller outside the US and
-Canada, never below €0.02. The app never changes your prices.</p>
+<p class="quiet">Your listings against your autopricer's rule: 1 cent under the 3rd-cheapest Zero seller outside the
+countries you ignore, never below €0.02. The app never changes your prices.</p>
+<div class="cards">
+  <div class="card"><div class="sub">Listed</div><div class="big">€{{ "%.2f"|format(value.listed) }}</div>
+    <div class="sub">{{ value.copies }} copies at your current prices</div></div>
+  <div class="card"><div class="sub">If it all sold today</div><div class="big">€{{ "%.2f"|format(value.net) }}</div>
+    <div class="sub">after the Zero fee and the drop-off share</div></div>
+  <div class="card"><div class="sub">Cost of copies bought on CardTrader</div><div class="big">€{{ "%.2f"|format(value.cost) }}</div>
+    <div class="sub">{{ plural(value.with_cost, 'copy', 'copies') }}; the rest came from elsewhere (packs, other shops)</div></div>
+</div>
 {% for a in alerts %}<div class="alert {{ a.level }}">{{ a.message }}</div>{% endfor %}
+
+{% set order = [('spike','Price spike: sell what you hold before the floor drops'), ('target_reached','Target reached: selling now pays your target margin'),
+                ('dead_stock','Dead stock: no sale for a long time'), ('undercut','Undercut: others list below your rule (your autopricer should react)')] %}
+{% for kind, title in order if kind in by_kind %}
+<h2 id="{{ kind }}">{{ title }} <span class="quiet">({{ by_kind[kind]|length }})</span></h2>
+<details {{ 'open' if kind in ('spike','target_reached') or by_kind[kind]|length <= 10 }}><summary>Show</summary>
+<div class="tablewrap"><table class="sort"><thead><tr><th>Card</th><th>Set</th><th>Version</th><th class="n">Qty</th><th class="n">Your price</th>
+<th class="n">Rule / target</th><th class="n">Profit</th><th>Confidence</th><th>Why</th></tr></thead><tbody>
+{% for r in by_kind[kind] %}<tr><td><a href="{{ card_url(r.blueprint_id, r.condition, r.language, r.foil) }}">{{ r.name }}</a></td><td>{{ r.set_name }}</td>
+<td>{{ version(r.condition, r.language, r.foil) }}</td><td class="n">{{ r.qty }}</td><td class="n" data-v="{{ r.price }}">{{ "€%.2f"|format(r.price) if r.price is not none }}</td>
+<td class="n">{{ "€%.2f"|format(r.target) if r.target is not none }}</td><td class="n">{{ r.profit|eur if r.profit is not none }}</td>
+<td><span class="pill {{ r.confidence }}">{{ r.confidence }}</span></td><td class="wrap quiet" style="font-size:13px">{{ r.detail }}</td></tr>{% endfor %}
+</tbody></table></div></details>
+{% endfor %}
+
+<h2>All listings</h2>
 <div class="controls">
-{% for s, n in counts|dictsort %}<label><input type="checkbox" class="st" value="{{ s }}" {{ '' if s in ('on rule','at minimum') else 'checked' }}> {{ s }} ({{ n }})</label>{% endfor %}
+{% for st, n in counts|dictsort %}<label><input type="checkbox" class="st" value="{{ st }}" {{ '' if st in ('on rule','at minimum') else 'checked' }}> {{ st }} ({{ n }})</label>{% endfor %}
 <input id="q" placeholder="Filter…">
 </div>
 <div class="tablewrap"><table class="sort" id="t"><thead><tr><th>Card</th><th>Set</th><th>Condition</th><th>Lang</th><th>Foil</th>
-<th class="n">Qty</th><th class="n">Your price</th><th class="n">Rule price</th><th class="n">Competitors</th><th>Status</th></tr></thead><tbody>
-{% for r in rows %}<tr data-st="{{ r.status }}"><td><a href="https://www.cardtrader.com/en/cards/{{ r.blueprint_id }}" target="_blank">{{ r.name }}</a></td>
+<th class="n">Qty</th><th class="n">Your price</th><th class="n">Rule price</th><th class="n">Competitors</th><th>Status</th>
+<th class="n">Your cost</th><th>Last sold</th><th>Location</th></tr></thead><tbody>
+{% for r in rows %}<tr data-st="{{ r.status }}"><td><a href="{{ card_url(r.blueprint_id, r.condition, r.language, r.foil) }}">{{ r.name }}</a></td>
 <td>{{ r.set_name }}</td><td>{{ r.condition }}</td><td>{{ r.language }}</td><td>{{ 'foil' if r.foil=='foil' }}</td>
 <td class="n">{{ r.qty }}</td><td class="n" data-v="{{ r.my_price }}">€{{ "%.2f"|format(r.my_price) }}</td>
 <td class="n" data-v="{{ r.rule_price or 0 }}">{{ "€%.2f"|format(r.rule_price) if r.rule_price is not none }}</td>
 <td class="n">{{ r.competitors }}</td>
-<td class="{{ 'warn' if r.status in ('above rule','below rule') else 'quiet' }}">{{ r.status }}</td></tr>{% endfor %}
+<td class="{{ 'warn' if r.status in ('above rule','below rule') else 'quiet' }}">{{ r.status }}</td>
+<td class="n">{{ "€%.2f"|format(r.unit_cost) if r.unit_cost }}</td><td>{{ r.last_sale or "" }}</td><td>{{ r.location or "" }}</td></tr>{% endfor %}
 </tbody></table></div>
 {% endblock %}
 {% block script %}<script>

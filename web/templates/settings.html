@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Settings</h1>
+{% if saved %}<div class="alert">Saved. The website uses the new values now; buy ideas and signals change with the next daily scan.</div>{% endif %}
+{% if err %}<div class="alert high">{{ err }}</div>{% endif %}
+<form method="post" action="/settings">
+<div class="grid2">
+{% for group, fields in groups.items() %}
+<div class="card"><h2 style="margin-top:0">{{ group }}</h2>
+{% for f in fields %}<label class="f" for="{{ f.key }}">{{ f.label }}{% if f.changed %} <span class="pill">changed</span>{% endif %}</label>
+<input id="{{ f.key }}" name="{{ f.key }}" value="{{ f.value }}" style="width:100%">
+<div class="help">{{ f.help }}{% if f.changed %} Default: {{ f.default }}.{% endif %}
+{% if f.key == 'ship_in_per_card' and boxes %}<br><b>Your last {{ boxes }} Zero boxes</b>: €{{ "%.2f"|format(box_ship) }} shipping for {{ box_cards }} cards,
+about €{{ "%.2f"|format(box_ship / box_cards if box_cards else 0) }} per card.{% endif %}</div>
+{% endfor %}</div>
+{% endfor %}
+</div>
+<p><button>Save settings</button></p>
+</form>
+
+<h2>Price history</h2>
+<div class="cards">
+  <div class="card"><div class="sub">Days saved</div><div class="big">{{ hist_days }}</div><div class="sub">{{ "since %s"|format(hist_from) if hist_from else "starts with the next scan" }}</div></div>
+  <div class="card"><div class="sub">Database size</div><div class="big">{{ "%.0f MB"|format(size) if size is not none else "n/a" }}</div>
+    <div class="sub">free plan: 512 MB. History takes about 35 MB a month; you get an alert at 400 MB.</div></div>
+</div>
+
+<h2>Morning digest</h2>
+<p class="quiet">After each daily scan the app can send this to Telegram. To turn it on: in Telegram, write to <b>@BotFather</b>,
+send <code>/newbot</code> and copy the token it gives you; then write any message to your new bot and open
+<code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code> to find your chat id. Add both as GitHub secrets,
+<code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_CHAT_ID</code>. Until then the digest is only shown here.</p>
+<pre class="card" style="white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace">{{ preview }}</pre>
+{% endblock %}
