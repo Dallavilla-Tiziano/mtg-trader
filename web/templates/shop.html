@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Shop</h1>
+<p class="quiet">Your listings against your autopricer's rule: 1 cent under the 3rd-cheapest Zero seller outside the US and
+Canada, never below €0.02. The app never changes your prices.</p>
+{% for a in alerts %}<div class="alert {{ a.level }}">{{ a.message }}</div>{% endfor %}
+<div class="controls">
+{% for s, n in counts|dictsort %}<label><input type="checkbox" class="st" value="{{ s }}" {{ '' if s in ('on rule','at minimum') else 'checked' }}> {{ s }} ({{ n }})</label>{% endfor %}
+<input id="q" placeholder="Filter…">
+</div>
+<div class="tablewrap"><table class="sort" id="t"><thead><tr><th>Card</th><th>Set</th><th>Condition</th><th>Lang</th><th>Foil</th>
+<th class="n">Qty</th><th class="n">Your price</th><th class="n">Rule price</th><th class="n">Competitors</th><th>Status</th></tr></thead><tbody>
+{% for r in rows %}<tr data-st="{{ r.status }}"><td><a href="https://www.cardtrader.com/en/cards/{{ r.blueprint_id }}" target="_blank">{{ r.name }}</a></td>
+<td>{{ r.set_name }}</td><td>{{ r.condition }}</td><td>{{ r.language }}</td><td>{{ 'foil' if r.foil=='foil' }}</td>
+<td class="n">{{ r.qty }}</td><td class="n" data-v="{{ r.my_price }}">€{{ "%.2f"|format(r.my_price) }}</td>
+<td class="n" data-v="{{ r.rule_price or 0 }}">{{ "€%.2f"|format(r.rule_price) if r.rule_price is not none }}</td>
+<td class="n">{{ r.competitors }}</td>
+<td class="{{ 'warn' if r.status in ('above rule','below rule') else 'quiet' }}">{{ r.status }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}
+{% block script %}<script>
+const f=()=>{const on=new Set([...document.querySelectorAll('.st:checked')].map(c=>c.value)),q=document.getElementById('q').value.toLowerCase();
+document.querySelectorAll('#t tbody tr').forEach(r=>{r.style.display=(on.has(r.dataset.st)&&r.innerText.toLowerCase().includes(q))?'':'none'});};
+document.querySelectorAll('.controls input').forEach(i=>i.addEventListener('input',f));f();
+</script>{% endblock %}

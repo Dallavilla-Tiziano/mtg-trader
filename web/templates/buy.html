@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Buy ideas <span class="quiet">{{ date or "" }}</span></h1>
+<p class="quiet">Buy the cheapest Zero copy (sellers outside the US and Canada), resell at your autopricer's price
+(1 cent under the 3rd-cheapest). Profit is after the 8.54% Zero fee, the Safeguard fee, €{{ "%.2f"|format(ship_in) }} incoming
+shipping and the drop-off share. Prices can be a day old: open the card and check before buying.</p>
+<div class="controls">
+  <input id="q" placeholder="Filter: card, set, language…" size="28">
+  <label>Max buy € <input id="maxp" type="number" value="50" style="width:80px"></label>
+  <label>Min profit € <input id="minp" type="number" value="1" step="0.5" style="width:70px"></label>
+  <label><input id="nm" type="checkbox"> Near Mint only</label>
+  <label><input id="en" type="checkbox"> English only</label>
+  <span id="count" class="quiet"></span>
+</div>
+<div class="tablewrap"><table class="sort" id="t"><thead><tr><th>Card</th><th>Set</th><th>Condition</th><th>Lang</th><th>Foil</th>
+<th class="n">Buy</th><th class="n">Copies</th><th class="n">Next</th><th class="n">3rd</th><th class="n">Resale</th>
+<th class="n">Profit</th><th class="n">Margin</th><th class="n">Offers</th><th>From</th><th>Flags</th></tr></thead><tbody>
+{% for c in rows %}<tr data-buy="{{ c.buy_price }}" data-profit="{{ c.profit }}" data-cond="{{ c.condition }}" data-lang="{{ c.language }}">
+<td><a href="https://www.cardtrader.com/en/cards/{{ c.blueprint_id }}" target="_blank">{{ c.name }}</a></td>
+<td>{{ c.set_name }}</td><td>{{ 'sealed' if c.condition == '-' else c.condition }}</td><td>{{ '' if c.language == '-' else c.language }}</td><td>{{ 'foil' if c.foil=='foil' }}</td>
+<td class="n" data-v="{{ c.buy_price }}">€{{ "%.2f"|format(c.buy_price) }}</td><td class="n">{{ c.buy_qty }}</td>
+<td class="n" data-v="{{ c.next_price }}">€{{ "%.2f"|format(c.next_price) }}</td>
+<td class="n" data-v="{{ c.third_price }}">€{{ "%.2f"|format(c.third_price) }}</td>
+<td class="n" data-v="{{ c.resale_listing }}">€{{ "%.2f"|format(c.resale_listing) }}</td>
+<td class="n good" data-v="{{ c.profit }}">€{{ "%.2f"|format(c.profit) }}</td>
+<td class="n" data-v="{{ c.margin }}">{{ "%.0f"|format(c.margin*100) }}%</td><td class="n">{{ c.offers }}</td>
+<td>{{ c.buy_country }}</td><td>{% if c.variant_gap %}<span class="pill">NM under SP</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}
+{% block script %}<script>
+const f=()=>{const q=document.getElementById('q').value.toLowerCase(),mx=parseFloat(document.getElementById('maxp').value)||1e9,
+mn=parseFloat(document.getElementById('minp').value)||0,nm=document.getElementById('nm').checked,en=document.getElementById('en').checked;let n=0;
+document.querySelectorAll('#t tbody tr').forEach(r=>{const ok=r.innerText.toLowerCase().includes(q)&&+r.dataset.buy<=mx&&+r.dataset.profit>=mn
+&&(!nm||r.dataset.cond==='Near Mint')&&(!en||r.dataset.lang==='en');r.style.display=ok?'':'none';n+=ok;});
+document.getElementById('count').textContent=n+' shown';};
+document.querySelectorAll('.controls input').forEach(i=>i.addEventListener('input',f));f();
+</script>{% endblock %}

@@ -1,0 +1,41 @@
+name: Daily market scan
+
+on:
+  schedule:
+    - cron: "23 4 * * *"      # every day around 05:23 Italian time (GitHub may start it a few minutes late)
+  workflow_dispatch:           # "Run workflow" button for a manual run
+    inputs:
+      sets:
+        description: "Only the N newest sets (empty = all)"
+        required: false
+
+concurrency: market-scan
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARDTRADER_TOKEN: ${{ secrets.CARDTRADER_TOKEN }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SNAPSHOT_DIR: data/offers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      # yesterday's offers, needed to estimate what sold since then
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/offers
+          key: offers-${{ github.run_id }}
+          restore-keys: offers-
+      - name: Orders and market scan
+        run: python -m ctapp all ${{ inputs.sets && format('--sets {0}', inputs.sets) || '' }}
+      - uses: actions/cache/save@v4
+        if: success()
+        with:
+          path: data/offers
+          key: offers-${{ github.run_id }}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}mtg-trader{% endblock %}</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--quiet:#6b6b66;--line:#e4e3de;--accent:#2f5d9f;--good:#2e7d4f;--warn:#b26b00;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--card:#1f1f1f;--ink:#ececea;--quiet:#a3a39e;--line:#333;--accent:#7fa7e0;--good:#6cc08f;--warn:#e0a84f;--bad:#ef7a72}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;gap:18px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:2;flex-wrap:wrap}
+header b{margin-right:8px}nav a{color:var(--quiet);text-decoration:none;margin-right:14px;padding:4px 0}nav a.on{color:var(--ink);border-bottom:2px solid var(--accent)}
+main{max-width:1200px;margin:0 auto;padding:20px}
+h1{font-size:22px;margin:4px 0 14px}h2{font-size:17px;margin:26px 0 10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card .big{font-size:24px;font-weight:650}.card .sub{color:var(--quiet);font-size:13px}
+.alert{border-left:4px solid var(--accent);background:var(--card);padding:10px 12px;margin:8px 0;border-radius:6px}
+.alert.high{border-color:var(--bad)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:14px}
+th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:var(--bg);cursor:pointer;user-select:none;font-weight:600;position:sticky;top:0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}td.wrap{white-space:normal}
+tr.done td{opacity:.45;text-decoration:line-through}
+.quiet{color:var(--quiet)}.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.tablewrap{overflow-x:auto}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
+input,select,button{font:inherit;padding:6px 9px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{background:var(--accent);color:#fff;border:0;cursor:pointer}
+a{color:var(--accent)}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-size:12px}
+</style>
+</head>
+<body>
+<header><b>mtg-trader</b>
+<nav>
+<a href="/" class="{{ 'on' if page=='today' }}">Today</a>
+<a href="/buy" class="{{ 'on' if page=='buy' }}">Buy</a>
+<a href="/orders" class="{{ 'on' if page=='orders' }}">Orders</a>
+<a href="/shop" class="{{ 'on' if page=='shop' }}">Shop</a>
+<a href="/history" class="{{ 'on' if page=='history' }}">History</a>
+<a href="/logout">Log out</a>
+</nav></header>
+<main>{% block body %}{% endblock %}</main>
+<script>
+// click a column header to sort; numbers use data-v when present
+document.querySelectorAll('table.sort th').forEach((th,i)=>th.addEventListener('click',()=>{
+  const tb=th.closest('table').tBodies[0],rows=[...tb.rows],asc=th.dataset.asc!=='1';
+  rows.sort((a,b)=>{const x=a.cells[i],y=b.cells[i];const va=x.dataset.v??x.innerText,vb=y.dataset.v??y.innerText;
+    const na=parseFloat(va),nb=parseFloat(vb);const r=(!isNaN(na)&&!isNaN(nb))?na-nb:va.localeCompare(vb);return asc?r:-r;});
+  th.dataset.asc=asc?'1':'0';rows.forEach(r=>tb.appendChild(r));}));
+</script>
+{% block script %}{% endblock %}
+</body></html>

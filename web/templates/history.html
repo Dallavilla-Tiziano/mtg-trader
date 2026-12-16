@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>History</h1>
+<div class="cards">
+  <div class="card"><div class="sub">Sales recorded</div><div class="big">€{{ "%.2f"|format(totals.subtotal) }}</div>
+    <div class="sub">{{ totals.cards }} cards in {{ totals.orders }} orders</div></div>
+  <div class="card"><div class="sub">Fees paid</div><div class="big">€{{ "%.2f"|format(totals.fee) }}</div>
+    <div class="sub">{{ "%.1f"|format(100*totals.fee/totals.subtotal if totals.subtotal else 0) }}% of sales</div></div>
+  <div class="card"><div class="sub">You kept</div><div class="big">€{{ "%.2f"|format(totals.subtotal - totals.fee) }}</div>
+    <div class="sub">before the drop-off cost</div></div>
+</div>
+<h2>By week</h2>
+<div class="tablewrap"><table class="sort"><thead><tr><th>Week</th><th class="n">Orders</th><th class="n">Zero</th><th class="n">Cards</th>
+<th class="n">Sales</th><th class="n">Fees</th><th class="n">Kept</th></tr></thead><tbody>
+{% for w in weeks %}<tr><td>{{ w.week }}</td><td class="n">{{ w.orders }}</td><td class="n">{{ w.zero }}</td><td class="n">{{ w.cards }}</td>
+<td class="n">€{{ "%.2f"|format(w.subtotal) }}</td><td class="n">€{{ "%.2f"|format(w.fee) }}</td>
+<td class="n">€{{ "%.2f"|format(w.subtotal - w.fee) }}</td></tr>{% endfor %}
+</tbody></table></div>
+<h2>Latest orders</h2>
+<div class="tablewrap"><table class="sort"><thead><tr><th>Closed</th><th>Code</th><th>Type</th><th>State</th>
+<th class="n">Cards</th><th class="n">Sales</th><th class="n">Fee</th><th>Sent</th><th>Paid out</th></tr></thead><tbody>
+{% for o in orders %}<tr><td>{{ o.paid_at.strftime('%Y-%m-%d') }}</td><td>{{ o.code }}</td><td>{{ 'Zero' if o.zero else 'Direct' }}</td>
+<td>{{ o.state }}</td><td class="n">{{ o.cards }}</td><td class="n">€{{ "%.2f"|format(o.subtotal or 0) }}</td>
+<td class="n">€{{ "%.2f"|format(o.fee or 0) }}</td><td>{{ o.sent_at.strftime('%Y-%m-%d') if o.sent_at }}</td>
+<td>{{ o.credit_at.strftime('%Y-%m-%d') if o.credit_at }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

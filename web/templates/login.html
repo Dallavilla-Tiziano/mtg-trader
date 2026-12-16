@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mtg-trader: log in</title>
+<style>body{font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;background:#f7f7f5;margin:0}
+form{background:#fff;border:1px solid #e4e3de;border-radius:10px;padding:24px;width:300px}input,button{width:100%;padding:9px;margin-top:10px;font:inherit;border-radius:6px;border:1px solid #ccc}
+button{background:#2f5d9f;color:#fff;border:0}.e{color:#b3261e;font-size:13px}</style></head>
+<body>
+{% if configured %}
+<form method="post" action="/login"><b>mtg-trader</b>
+<input type="password" name="password" placeholder="Password" autofocus>
+{% if error %}<div class="e">Wrong password.</div>{% endif %}
+<button>Log in</button></form>
+{% else %}
+<form><b>mtg-trader</b><p>Set the <code>APP_PASSWORD</code> environment variable in Vercel to open this app.</p></form>
+{% endif %}
+</body></html>

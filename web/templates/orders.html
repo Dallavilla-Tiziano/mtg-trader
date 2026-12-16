@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Orders</h1>
+<div class="controls"><form method="post" action="/orders/refresh"><button>Refresh from CardTrader</button></form>
+<span class="quiet">Last sync: {{ orders_run.finished_at.strftime("%d %b %H:%M") ~ " UTC" if orders_run else "never" }}</span></div>
+<p class="quiet">Sold this week through Zero, not yet closed: {{ week.cards }} cards, €{{ "%.2f"|format(week.value) }}.</p>
+
+{% for o in open_orders %}
+<h2>{{ "Weekly Zero order" if o.zero else "Direct order" }} {{ o.code }}
+  · {{ o.cards }} cards · €{{ "%.2f"|format(o.subtotal or 0) }}</h2>
+{% if o.ship_by %}<div class="alert {{ 'high' if o.days_left <= 1 else '' }}">Closed {{ o.paid_at.strftime('%a %d %b %H:%M') }} UTC.
+<b>Ship by {{ o.ship_by.strftime('%a %d %b') }}</b> ({{ o.days_left }} day{{ '' if o.days_left == 1 else 's' }} left).
+Late orders are marked lost: every card is bought again at your cost and your account is suspended.</div>{% endif %}
+
+<details open><summary><b>Pick list</b> <span class="quiet">sorted by {{ sort }}; tick cards as you pull them (only in this browser)</span></summary>
+<div class="tablewrap"><table class="sort picks" data-order="{{ o.id }}"><thead><tr><th>✓</th><th>Set</th><th class="n">No.</th><th>Card</th>
+<th>Condition</th><th>Lang</th><th>Foil</th><th class="n">Qty</th><th class="n">Price</th></tr></thead><tbody>
+{% for l in o.lines %}<tr><td><input type="checkbox" data-k="{{ o.id }}-{{ l.line }}"></td><td>{{ l.set_name }}</td>
+<td class="n" data-v="{{ l.collector_number }}">{{ l.collector_number }}</td><td>{{ l.name }}</td><td>{{ l.condition }}</td>
+<td>{{ l.language }}</td><td>{{ 'foil' if l.foil }}</td><td class="n">{{ l.qty }}</td>
+<td class="n" data-v="{{ l.price }}">€{{ "%.2f"|format(l.price or 0) }}</td></tr>{% endfor %}
+</tbody></table></div></details>
+
+{% if o.zero %}
+<h2>Before you confirm shipment</h2>
+<ul>
+<li>Mark every missing or doubtful card on CardTrader first. Unmarked missing cards are charged at double the repurchase ceiling.</li>
+<li>Keep the cards in the sort order above; a badly sorted order can be billed as extra staff time.</li>
+<li>No single sleeves (8–10 cards per penny sleeve is fine); stacks of 40–80 cards between paper sheets.</li>
+<li>Toploaders only for cards over €100, at the bottom of the stack, with a note.</li>
+<li>Padded envelope up to 50–100 cards, a box above that; sealed product in a rigid box, never mixed with cards.</li>
+<li>Username and order number inside the parcel and on the outside, opposite the address.</li>
+</ul>
+{% endif %}
+{% else %}
+<p class="quiet">No open orders.</p>
+{% endfor %}
+{% endblock %}
+{% block script %}<script>
+document.querySelectorAll('table.picks input[type=checkbox]').forEach(cb=>{
+  let s=false;try{s=localStorage.getItem('pick-'+cb.dataset.k)==='1'}catch(e){}
+  cb.checked=s;cb.closest('tr').classList.toggle('done',s);
+  cb.addEventListener('change',()=>{cb.closest('tr').classList.toggle('done',cb.checked);
+    try{localStorage.setItem('pick-'+cb.dataset.k,cb.checked?'1':'0')}catch(e){}});});
+</script>{% endblock %}
