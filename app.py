@@ -28,7 +28,7 @@ COOKIE = "mtg_session"
 
 def version(c, l, f) -> str:
     if c == "-":
-        return "sealed"
+        return "sealed" + (f" · {l}" if l and l != "-" else "")
     return f"{c} · {l}" + (" · foil" if f == "foil" else "")
 
 
@@ -49,6 +49,10 @@ def plural(n, word: str, many: str | None = None) -> str:
 
 
 templates.env.filters["eur"] = eur
+templates.env.globals["COND_SHORT"] = {"Mint": "M", "Near Mint": "NM", "Slightly Played": "SP",
+                                       "Moderately Played": "MP", "Played": "PL", "Poor": "PO"}
+templates.env.globals["STATUS_SHORT"] = {"above rule": "above", "below rule": "below", "on rule": "on rule",
+                                         "at minimum": "at €0.02", "no competitor": "alone"}
 templates.env.globals["plural"] = plural
 
 
@@ -480,8 +484,12 @@ def orders_page(request: Request):
         for o in opened:
             o["lines"] = orders_mod.pick_list(conn, o["id"], s["pick_sort_list"])
             o["has_location"] = any(l["location"] for l in o["lines"])
+            o["set_counts"] = defaultdict(int)
+            for l in o["lines"]:
+                o["set_counts"][l["set_name"]] += l["qty"] or 1
         ctx = {"open_orders": opened, "week": _week_so_far(conn), "orders_run": _last_run(conn, ["orders", "all"]),
                "sort": ", then ".join(k.replace("_", " ").replace("expansion", "set") for k in s["pick_sort_list"]),
+               "sort_keys": s["pick_sort_list"],
                "page": "orders"}
     return templates.TemplateResponse(request, "orders.html", ctx)
 

@@ -17,20 +17,20 @@ then direct sellers if Zero does not have enough copies. Nothing is bought here:
 <h2>By seller</h2>
 {% for g in groups %}
 <details open><summary><b>{{ g.user }}</b> {{ g.country }} · {{ 'Zero' if g.zero else 'direct' }} · {{ g.cards }} card{{ '' if g.cards == 1 else 's' }} · €{{ "%.2f"|format(g.subtotal) }}</summary>
-<table><tbody>{% for it in g["items"] %}<tr><td><a href="https://www.cardtrader.com/en/cards/{{ it.bp }}" target="_blank">{{ it.name }}</a></td><td>{{ it.version }}</td>
-<td class="n">{{ it.qty }} × €{{ "%.2f"|format(it.price) }}</td></tr>{% endfor %}</tbody></table></details>
+<table style="margin:6px 0 12px"><tbody>{% for it in g["items"] %}<tr><td class="name"><a href="https://www.cardtrader.com/en/cards/{{ it.bp }}" target="_blank">{{ it.name }}</a>
+<span class="s2">{{ it.version }}</span></td><td class="n">{{ it.qty }} × €{{ "%.2f"|format(it.price) }}</td></tr>{% endfor %}</tbody></table></details>
 {% endfor %}
 
 <h2>Your list</h2>
-<div class="tablewrap"><table><thead><tr><th>Card</th><th>Set</th><th>Version</th><th class="n">Cheapest Zero now</th><th class="n">Found</th><th>Copies and price cap</th></tr></thead><tbody>
-{% for x in lines %}<tr><td><a href="{{ card_url(*x.k) }}">{{ x.name }}</a></td><td>{{ x.set_name }}</td><td>{{ version(x.k[1], x.k[2], x.k[3]) }}</td>
-<td class="n">{{ "€%.2f"|format(x.best) if x.best else "none" }}</td>
+<div class="tablewrap"><table><thead><tr><th>Card</th><th class="n hs">Cheapest Zero</th><th class="n">Found</th><th>Copies · max €</th></tr></thead><tbody>
+{% for x in lines %}<tr><td class="name"><a href="{{ card_url(*x.k) }}">{{ x.name }}</a><span class="s2">{{ x.set_name }} · {{ version(x.k[1], x.k[2], x.k[3]) }}</span></td>
+<td class="n hs">{{ "€%.2f"|format(x.best) if x.best else "none" }}</td>
 <td class="n {{ 'bad' if x.missing }}">{{ x.found }} of {{ x.e.qty }}</td>
-<td><form method="post" action="/basket/set" class="inline">
+<td class="wrap"><form method="post" action="/basket/set" class="inline">
 <input type="hidden" name="blueprint_id" value="{{ x.k[0] }}"><input type="hidden" name="condition" value="{{ x.k[1] }}">
 <input type="hidden" name="language" value="{{ x.k[2] }}"><input type="hidden" name="foil" value="{{ x.k[3] }}">
-<input name="qty" type="number" min="0" value="{{ x.e.qty }}" style="width:60px" title="0 removes it">
-<input name="max_price" type="number" step="0.01" min="0" value="{{ x.e.max_price or '' }}" placeholder="max €" style="width:80px">
+<input name="qty" type="number" min="0" value="{{ x.e.qty }}" style="width:54px" title="Copies (0 removes it)">
+<input name="max_price" type="number" step="0.01" min="0" value="{{ x.e.max_price or '' }}" placeholder="max €" style="width:70px" title="Highest price you would pay">
 <button class="small">Update</button></form></td></tr>{% endfor %}
 </tbody></table></div>
 <p class="quiet">Set copies to 0 to remove a card.</p>

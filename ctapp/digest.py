@@ -18,7 +18,7 @@ APP_URL = os.environ.get("APP_URL", "https://mtg-trader-gray.vercel.app")
 
 def _version(r) -> str:
     if r.condition == "-":
-        return "sealed"
+        return "sealed" + (f", {r.language}" if r.language and r.language != "-" else "")
     return f"{r.condition}, {r.language}" + (", foil" if r.foil == "foil" else "")
 
 

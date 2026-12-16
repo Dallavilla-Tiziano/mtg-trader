@@ -41,11 +41,12 @@ These have the profit but not the track record.</p>
 <p>{% for k, n in sell_counts|dictsort %}<a href="/shop#{{ k }}" class="pill">{{ KIND_LABEL.get(k, k) }}: {{ n }}</a> {% endfor %}</p>{% endif %}
 
 {% if movers %}<h2>Biggest moves this week <span class="quiet">(your stock, watchlist and recent ideas)</span></h2>
-<div class="tablewrap"><table><thead><tr><th>Card</th><th>Set</th><th>Version</th><th class="n">Floor</th><th class="n">7 days</th><th class="n">30 days</th><th class="n">Sold 7d</th></tr></thead><tbody>
-{% for t in movers %}<tr><td><a href="{{ card_url(t.blueprint_id, t.condition, t.language, t.foil) }}">{{ t.name }}</a></td><td>{{ t.set_name }}</td>
-<td>{{ version(t.condition, t.language, t.foil) }}</td><td class="n">{{ "€%.2f"|format(t.floor) if t.floor }}</td>
+<div class="tablewrap"><table><thead><tr><th>Card</th><th class="n">Floor</th><th class="n">7 days</th><th class="n hs">30 days</th><th class="n hs">Sold 7d</th></tr></thead><tbody>
+{% for t in movers %}<tr><td class="name"><a href="{{ card_url(t.blueprint_id, t.condition, t.language, t.foil) }}">{{ t.name }}</a>
+<span class="s2">{{ t.set_name }} · {{ version(t.condition, t.language, t.foil) }}</span></td>
+<td class="n">{{ "€%.2f"|format(t.floor) if t.floor }}</td>
 <td class="n {{ 'good' if t.change_7d > 0 else 'bad' }}">{{ "%+.0f"|format(t.change_7d*100) }}%</td>
-<td class="n">{{ "%+.0f%%"|format(t.change_30d*100) if t.change_30d is not none }}</td><td class="n">{{ t.sold_7d }}</td></tr>{% endfor %}
+<td class="n hs">{{ "%+.0f%%"|format(t.change_30d*100) if t.change_30d is not none }}</td><td class="n hs">{{ t.sold_7d }}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
 
 <p class="quiet">Market data: {{ market_run.finished_at.strftime("%d %b %H:%M") ~ " UTC" if market_run else "never" }}.

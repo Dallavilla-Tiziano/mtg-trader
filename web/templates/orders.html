@@ -14,14 +14,21 @@ Late orders are marked lost: every card is bought again at your cost and your ac
 
 <details open><summary><b>Pick list</b> <span class="quiet">sorted by {{ sort }} (change it in Settings); tick cards as you pull them (only in this browser)</span></summary>
 {% if not o.has_location %}<p class="quiet">Tip: if you write each card's box or binder in the listing's private text field on CardTrader, it shows up here as a Location column.</p>{% endif %}
-<div class="tablewrap"><table class="sort picks" data-order="{{ o.id }}"><thead><tr><th>✓</th><th>Set</th><th class="n">No.</th><th>Card</th>
-<th>Condition</th><th>Lang</th><th>Foil</th><th class="n">Qty</th><th class="n">Price</th>{% if o.has_location %}<th>Location</th>{% endif %}
-<th class="n" title="Most a missing copy can cost you: marked as missing on CardTrader / not marked (double). From the Zero terms.">If missing: marked / not</th></tr></thead><tbody>
-{% for l in o.lines %}<tr><td><input type="checkbox" data-k="{{ o.id }}-{{ l.line }}"></td><td>{{ l.set_name }}</td>
-<td class="n" data-v="{{ l.collector_number }}">{{ l.collector_number }}</td><td>{{ l.name }}</td><td>{{ l.condition }}</td>
-<td>{{ l.language }}</td><td>{{ 'foil' if l.foil }}</td><td class="n">{{ l.qty }}</td>
-<td class="n" data-v="{{ l.price }}">€{{ "%.2f"|format(l.price or 0) }}</td>{% if o.has_location %}<td>{{ l.location or "" }}</td>{% endif %}
-<td class="n" data-v="{{ l.if_missing }}"><span class="quiet">€{{ "%.0f"|format(l.if_missing) }}</span> / <span class="{{ 'bad' if l.if_unmarked >= 30 else 'warn' }}">€{{ "%.0f"|format(l.if_unmarked) }}</span></td></tr>{% endfor %}
+{% set grouped = sort_keys and sort_keys[0] in ('expansion', 'set_name') %}
+{% set ncol = 6 + (1 if o.has_location else 0) %}
+<div class="tablewrap"><table class="{{ '' if grouped else 'sort' }} picks" data-order="{{ o.id }}"><thead><tr><th>✓</th><th class="n">No.</th><th>Card</th>
+<th class="n">Qty</th><th class="n">Price</th>{% if o.has_location %}<th>Location</th>{% endif %}
+<th class="n hs" title="Most a missing copy can cost you: marked as missing on CardTrader / not marked (double). From the Zero terms.">If missing: marked / not</th></tr></thead><tbody>
+{% set ns = namespace(set=None) %}
+{% for l in o.lines %}
+{% if grouped and l.set_name != ns.set %}{% set ns.set = l.set_name %}
+<tr class="grp"><td colspan="{{ ncol }}">{{ l.set_name or "?" }} <span class="quiet">· {{ o.set_counts.get(l.set_name, 0) }}</span></td></tr>{% endif %}
+<tr><td><input type="checkbox" data-k="{{ o.id }}-{{ l.line }}"></td>
+<td class="n" data-v="{{ l.collector_number }}">{{ l.collector_number }}</td>
+<td class="name">{{ l.name }}<span class="v">{{ COND_SHORT.get(l.condition, l.condition) if l.condition else 'sealed' }} · {{ l.language or '' }}{{ ' · foil' if l.foil }}{% if not grouped %} · {{ l.set_name }}{% endif %}</span></td>
+<td class="n {{ 'warn' if l.qty > 1 }}">{{ l.qty }}</td>
+<td class="n" data-v="{{ l.price }}">€{{ "%.2f"|format(l.price or 0) }}</td>{% if o.has_location %}<td class="wrap">{{ l.location or "" }}</td>{% endif %}
+<td class="n hs" data-v="{{ l.if_missing }}"><span class="quiet">€{{ "%.0f"|format(l.if_missing) }}</span> / <span class="{{ 'bad' if l.if_unmarked >= 30 else 'warn' }}">€{{ "%.0f"|format(l.if_unmarked) }}</span></td></tr>{% endfor %}
 </tbody></table></div></details>
 
 {% if o.zero %}

@@ -4,7 +4,7 @@
 {% if saved %}<div class="alert">Saved. The website uses the new values now; buy ideas and signals change with the next daily scan.</div>{% endif %}
 {% if err %}<div class="alert high">{{ err }}</div>{% endif %}
 <form method="post" action="/settings">
-<div class="grid2">
+<div class="grid2 settings">
 {% for group, fields in groups.items() %}
 <div class="card"><h2 style="margin-top:0">{{ group }}</h2>
 {% for f in fields %}<label class="f" for="{{ f.key }}">{{ f.label }}{% if f.changed %} <span class="pill">changed</span>{% endif %}</label>

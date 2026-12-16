@@ -1,13 +1,13 @@
 {% if rows %}
-<div class="tablewrap"><table class="sort"><thead><tr><th>Card</th><th>Set</th><th>Version</th><th>Signal</th>
-<th class="n">Buy</th><th class="n">List at</th><th class="n">Profit</th><th class="n">Margin</th><th>Confidence</th><th></th></tr></thead><tbody>
-{% for c in rows %}<tr><td><a href="{{ card_url(c.blueprint_id, c.condition, c.language, c.foil) }}">{{ c.name }}</a></td>
-<td>{{ c.set_name }}</td><td>{{ version(c.condition, c.language, c.foil) }}</td><td>{{ KIND_LABEL.get(c.kind, c.kind) }}</td>
-<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}</td><td class="n" data-v="{{ c.target }}">€{{ "%.2f"|format(c.target) }}</td>
-<td class="n {{ 'good' if c.profit > 0 else 'bad' }}" data-v="{{ c.profit }}">{{ c.profit|eur }}</td>
-<td class="n" data-v="{{ c.margin }}">{{ "%.0f"|format(c.margin*100) }}%</td>
-<td data-v="{{ c.score }}"><span class="pill {{ c.confidence }}">{{ c.confidence }}</span></td>
-<td><button class="small" data-post="/basket/add" data-blueprint_id="{{ c.blueprint_id }}" data-condition="{{ c.condition }}"
- data-language="{{ c.language }}" data-foil="{{ c.foil }}" data-qty="1" data-done="In basket">+ Basket</button></td></tr>{% endfor %}
+<div class="tablewrap"><table class="sort"><thead><tr><th>Card</th><th class="n">Buy</th><th class="n hs">List at</th>
+<th class="n">Profit</th><th class="hs">Confidence</th><th></th></tr></thead><tbody>
+{% for c in rows %}<tr><td class="name"><a href="{{ card_url(c.blueprint_id, c.condition, c.language, c.foil) }}">{{ c.name }}</a>
+<span class="s2">{{ c.set_name }} · {{ version(c.condition, c.language, c.foil) }} · {{ KIND_LABEL.get(c.kind, c.kind) }}</span></td>
+<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}</td>
+<td class="n hs" data-v="{{ c.target }}">€{{ "%.2f"|format(c.target) }}</td>
+<td class="n {{ 'good' if c.profit > 0 else 'bad' }}" data-v="{{ c.profit }}">{{ c.profit|eur }}<span class="s2">{{ "%.0f"|format(c.margin*100) }}% margin</span></td>
+<td class="hs" data-v="{{ c.score }}"><span class="pill {{ c.confidence }}">{{ c.confidence }}</span></td>
+<td class="n"><button class="small" data-post="/basket/add" data-blueprint_id="{{ c.blueprint_id }}" data-condition="{{ c.condition }}"
+ data-language="{{ c.language }}" data-foil="{{ c.foil }}" data-qty="1" data-done="✓" title="Add to basket">+<span class="hs"> Basket</span></button></td></tr>{% endfor %}
 </tbody></table></div>
 {% else %}<p class="quiet">Nothing today.</p>{% endif %}

@@ -14,30 +14,29 @@ autopricer's price. Listings can be a day old: open the card before buying.</p>
 30-day median, steady over 14 days. 4 = high, 3 = medium, fewer = low (have a look only). Price history so far:
 {{ hist_days }} day{{ '' if hist_days == 1 else 's' }}.</li></ul></details>
 <div class="controls">
-  <input id="q" placeholder="Filter: card, set, language…" size="26">
+  <input id="q" placeholder="Filter: card, set, language…" style="width:220px">
   <select id="kind"><option value="">All signals</option>{% for k, n in kinds|dictsort %}<option value="{{ k }}">{{ KIND_LABEL.get(k,k) }} ({{ n }})</option>{% endfor %}</select>
   <select id="conf"><option value="">Any confidence</option><option value="hm" {{ 'selected' if has_conf }}>High or medium</option><option value="high">High</option></select>
-  <label>Max buy € <input id="maxp" type="number" value="{{ '%.0f'|format(s.max_buy) }}" style="width:75px"></label>
+  <label>Max buy € <input id="maxp" type="number" value="{{ '%.0f'|format(s.max_buy) }}" style="width:70px"></label>
   <label>Min profit € <input id="minp" type="number" value="{{ s.min_profit }}" step="0.5" style="width:65px"></label>
   <label><input id="nm" type="checkbox"> Near Mint only</label>
   <label><input id="en" type="checkbox"> English only</label>
   <span id="count" class="quiet"></span>
 </div>
-<div class="tablewrap"><table class="sort" id="t"><thead><tr><th>Card</th><th>Set</th><th>Version</th><th>Signal</th>
-<th class="n">Buy</th><th class="n">Copies</th><th class="n">List at</th><th class="n">Profit</th><th class="n">Margin</th>
-<th class="n">Offers</th><th>From</th><th>Confidence</th><th>Why</th><th></th></tr></thead><tbody>
+<div class="tablewrap"><table class="sort" id="t"><thead><tr><th>Card</th><th>Signal</th><th class="n">Buy</th>
+<th class="n hs">List at</th><th class="n">Profit</th><th class="n hs">Offers</th><th class="hs">Why</th><th></th></tr></thead><tbody>
 {% for c in rows %}{% set k = (c.blueprint_id, c.condition, c.language, c.foil) %}
 <tr data-buy="{{ c.price }}" data-profit="{{ c.profit }}" data-cond="{{ c.condition }}" data-lang="{{ c.language }}" data-kind="{{ c.kind }}" data-conf="{{ c.confidence }}">
-<td><a href="{{ card_url(c.blueprint_id, c.condition, c.language, c.foil) }}">{{ c.name }}</a></td>
-<td>{{ c.set_name }}</td><td>{{ version(c.condition, c.language, c.foil) }}</td><td>{{ KIND_LABEL.get(c.kind, c.kind) }}</td>
-<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}</td><td class="n">{{ c.qty }}</td>
-<td class="n" data-v="{{ c.target }}">€{{ "%.2f"|format(c.target) }}</td>
-<td class="n {{ 'good' if c.profit > 0 else 'bad' }}" data-v="{{ c.profit }}">{{ c.profit|eur }}</td>
-<td class="n" data-v="{{ c.margin }}">{{ "%.0f"|format(c.margin*100) }}%</td><td class="n">{{ c.offers }}</td>
-<td>{{ c.seller_country }}</td><td data-v="{{ c.score }}"><span class="pill {{ c.confidence }}">{{ c.confidence }}</span></td>
-<td class="wrap quiet" style="min-width:220px;font-size:13px">{{ c.detail }}</td>
-<td>{% if k in in_basket %}<span class="quiet">In basket</span>{% else %}<button class="small" data-post="/basket/add" data-blueprint_id="{{ c.blueprint_id }}"
- data-condition="{{ c.condition }}" data-language="{{ c.language }}" data-foil="{{ c.foil }}" data-qty="1" data-done="In basket">+ Basket</button>{% endif %}</td></tr>{% endfor %}
+<td class="name"><a href="{{ card_url(c.blueprint_id, c.condition, c.language, c.foil) }}">{{ c.name }}</a>
+<span class="s2">{{ c.set_name }} · {{ version(c.condition, c.language, c.foil) }}</span></td>
+<td data-v="{{ c.score }}">{{ KIND_LABEL.get(c.kind, c.kind) }}<span class="s2"><span class="pill {{ c.confidence }}">{{ c.confidence }}</span></span></td>
+<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}<span class="s2">{{ c.qty }} × {{ c.seller_country or "" }}</span></td>
+<td class="n hs" data-v="{{ c.target }}">€{{ "%.2f"|format(c.target) }}</td>
+<td class="n {{ 'good' if c.profit > 0 else 'bad' }}" data-v="{{ c.profit }}">{{ c.profit|eur }}<span class="s2">{{ "%.0f"|format(c.margin*100) }}%</span></td>
+<td class="n hs">{{ c.offers }}</td>
+<td class="why hs">{{ c.detail }}</td>
+<td class="n">{% if k in in_basket %}<span class="quiet">In basket</span>{% else %}<button class="small" data-post="/basket/add" data-blueprint_id="{{ c.blueprint_id }}"
+ data-condition="{{ c.condition }}" data-language="{{ c.language }}" data-foil="{{ c.foil }}" data-qty="1" data-done="✓" title="Add to basket">+<span class="hs"> Basket</span></button>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 {% endblock %}
 {% block script %}<script>
