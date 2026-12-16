@@ -7,6 +7,12 @@
     }
   },
   "crons": [
-    { "path": "/api/cron/orders", "schedule": "7 6 * * *" }
+    {
+      "path": "/api/cron/orders",
+      "schedule": "7 6 * * *"
+    }
+  ],
+  "regions": [
+    "fra1"
   ]
 }
