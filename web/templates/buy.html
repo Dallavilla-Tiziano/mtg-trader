@@ -10,6 +10,11 @@ autopricer's price. Listings can be a day old: open the card before buying.</p>
 <li><b>Variant gap</b>: a Near Mint copy cheaper than the cheapest Slightly Played, or a foil cheaper than the non-foil.</li>
 <li><b>Supply drying up</b>: copies on sale falling for a week while the price and sales rise. Speculative.</li>
 <li><b>Sealed going out of print</b>: a sealed product getting dearer while fewer copies are on sale. Long hold.</li>
+<li><b>Sells</b>: the chance that a copy you list at your autopricer's price sells within {{ s.sell_horizon_days }} days,
+from the copies priced below yours and how many copies of the card sell a day (estimated from copies that disappear,
+mixed with the set's average while history is short). Ideas are ranked by <b>expected profit</b> = profit × that chance.</li>
+<li>Kept out of the ideas: cards with a possible buyout in the last 14 days, cards with a reprint spotted in the last
+{{ s.reprint_days }} days, and sets younger than {{ s.new_set_weeks }} weeks (see below and Settings).</li>
 <li><b>Confidence</b> counts four checks on the resale price: 10+ offers, 2+ weeks of history, today within 20% of its
 30-day median, steady over 14 days. 4 = high, 3 = medium, fewer = low (have a look only). Price history so far:
 {{ hist_days }} day{{ '' if hist_days == 1 else 's' }}.</li></ul></details>
@@ -19,20 +24,33 @@ autopricer's price. Listings can be a day old: open the card before buying.</p>
   <select id="conf"><option value="">Any confidence</option><option value="hm" {{ 'selected' if has_conf }}>High or medium</option><option value="high">High</option></select>
   <label>Max buy € <input id="maxp" type="number" value="{{ '%.0f'|format(s.max_buy) }}" style="width:70px"></label>
   <label>Min profit € <input id="minp" type="number" value="{{ s.min_profit }}" step="0.5" style="width:65px"></label>
+  <label>Sells ≥ <input id="minc" type="number" value="0" min="0" max="100" step="5" style="width:60px">%</label>
   <label><input id="nm" type="checkbox"> Near Mint only</label>
   <label><input id="en" type="checkbox"> English only</label>
   <span id="count" class="quiet"></span>
 </div>
-<div class="tablewrap"><table class="sort" id="t"><thead><tr><th>Card</th><th>Signal</th><th class="n">Buy</th>
-<th class="n hs">List at</th><th class="n">Profit</th><th class="n hs">Offers</th><th class="hs">Why</th><th></th></tr></thead><tbody>
+{% if buyouts %}<details id="buyouts"><summary><b>Possible buyouts today ({{ buyouts|length }})</b> <span class="quiet">cheapest price up 50%+ in a day while copies vanished: don't chase these</span></summary>
+<div class="tablewrap" style="margin:8px 0"><table class="sort"><thead><tr><th>Card</th><th class="n">Was</th><th class="n">Now</th><th class="hs">What happened</th></tr></thead><tbody>
+{% for r in buyouts %}<tr><td class="name"><a href="{{ card_url(r.blueprint_id, r.condition, r.language, r.foil) }}">{{ r.name }}</a><span class="s2">{{ r.set_name }} · {{ version(r.condition, r.language, r.foil) }}</span></td>
+<td class="n">€{{ "%.2f"|format(r.target) }}</td><td class="n bad">€{{ "%.2f"|format(r.price) }}</td><td class="why hs">{{ r.detail }}</td></tr>{% endfor %}
+</tbody></table></div></details>{% endif %}
+{% if reprints %}<details id="reprints"><summary><b>Reprints spotted ({{ reprints|length }})</b> <span class="quiet">new printings of existing cards in CardTrader's catalog, last {{ s.reprint_days }} days. Secret Lair and promo printings are ignored: too few copies to move prices much.</span></summary>
+<div class="tablewrap" style="margin:8px 0"><table class="sort"><thead><tr><th>Card</th><th>New printing in</th><th>Spotted</th><th class="n hs">Older printings</th><th>You list it</th></tr></thead><tbody>
+{% for r in reprints %}<tr><td class="name"><a href="/search?q={{ r.name|urlencode }}">{{ r.name }}</a></td><td class="wrap">{{ r.set_name }}</td>
+<td>{{ r.first_seen.strftime('%d %b') }}</td><td class="n hs">{{ r.older_sets }}</td><td>{{ 'yes' if r.name in mine_names }}</td></tr>{% endfor %}
+</tbody></table></div></details>{% endif %}
+<div class="tablewrap"><table class="sort" id="t"><thead><tr><th>Card</th><th class="hs">Signal</th><th class="n">Buy</th>
+<th class="n hs">List at</th><th class="n">Profit</th><th class="n">Sells</th><th class="n hs">Offers</th><th class="hs">Why</th><th></th></tr></thead><tbody>
 {% for c in rows %}{% set k = (c.blueprint_id, c.condition, c.language, c.foil) %}
-<tr data-buy="{{ c.price }}" data-profit="{{ c.profit }}" data-cond="{{ c.condition }}" data-lang="{{ c.language }}" data-kind="{{ c.kind }}" data-conf="{{ c.confidence }}">
+<tr data-buy="{{ c.price }}" data-profit="{{ c.profit }}" data-chance="{{ (c.sell_chance or 0) * 100 }}" data-cond="{{ c.condition }}" data-lang="{{ c.language }}" data-kind="{{ c.kind }}" data-conf="{{ c.confidence }}">
 <td class="name"><a href="{{ card_url(c.blueprint_id, c.condition, c.language, c.foil) }}">{{ c.name }}</a>
-<span class="s2">{{ c.set_name }} · {{ version(c.condition, c.language, c.foil) }}</span></td>
-<td data-v="{{ c.score }}">{{ KIND_LABEL.get(c.kind, c.kind) }}<span class="s2"><span class="pill {{ c.confidence }}">{{ c.confidence }}</span></span></td>
+<span class="s2">{{ c.set_name }} · {{ version(c.condition, c.language, c.foil) }}</span>
+<span class="s2 ps">{{ KIND_LABEL.get(c.kind, c.kind) }} · {{ c.confidence }} confidence</span></td>
+<td class="hs" data-v="{{ c.score }}">{{ KIND_LABEL.get(c.kind, c.kind) }}<span class="s2"><span class="pill {{ c.confidence }}">{{ c.confidence }}</span></span></td>
 <td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}<span class="s2">{{ c.qty }} × {{ c.seller_country or "" }}</span></td>
 <td class="n hs" data-v="{{ c.target }}">€{{ "%.2f"|format(c.target) }}</td>
 <td class="n {{ 'good' if c.profit > 0 else 'bad' }}" data-v="{{ c.profit }}">{{ c.profit|eur }}<span class="s2">{{ "%.0f"|format(c.margin*100) }}%</span></td>
+<td class="n" data-v="{{ c.exp_profit or 0 }}">{% if c.sell_chance is not none %}{{ "%.0f"|format(c.sell_chance*100) }}%<span class="s2 nw" title="Expected profit: profit × chance of selling">exp. {{ c.exp_profit|eur }}</span>{% else %}<span class="quiet">?</span>{% endif %}</td>
 <td class="n hs">{{ c.offers }}</td>
 <td class="why hs">{{ c.detail }}</td>
 <td class="n">{% if k in in_basket %}<span class="quiet">In basket</span>{% else %}<button class="small" data-post="/basket/add" data-blueprint_id="{{ c.blueprint_id }}"
@@ -41,10 +59,10 @@ autopricer's price. Listings can be a day old: open the card before buying.</p>
 {% endblock %}
 {% block script %}<script>
 const f=()=>{const q=document.getElementById('q').value.toLowerCase(),mx=parseFloat(document.getElementById('maxp').value)||1e9,
-mn=parseFloat(document.getElementById('minp').value),nm=document.getElementById('nm').checked,en=document.getElementById('en').checked,
+mn=parseFloat(document.getElementById('minp').value),mc=parseFloat(document.getElementById('minc').value)||0,nm=document.getElementById('nm').checked,en=document.getElementById('en').checked,
 kd=document.getElementById('kind').value,cf=document.getElementById('conf').value;let n=0;
 document.querySelectorAll('#t tbody tr').forEach(r=>{const c=r.dataset.conf;const ok=r.innerText.toLowerCase().includes(q)&&+r.dataset.buy<=mx
-&&(isNaN(mn)||+r.dataset.profit>=mn)&&(!nm||r.dataset.cond==='Near Mint')&&(!en||r.dataset.lang==='en')&&(!kd||r.dataset.kind===kd)
+&&(isNaN(mn)||+r.dataset.profit>=mn)&&+r.dataset.chance>=mc&&(!nm||r.dataset.cond==='Near Mint')&&(!en||r.dataset.lang==='en')&&(!kd||r.dataset.kind===kd)
 &&(!cf||(cf==='high'?c==='high':(c==='high'||c==='medium')));r.style.display=ok?'':'none';n+=ok;});
 document.getElementById('count').textContent=n+' shown';};
 document.querySelectorAll('.controls input,.controls select').forEach(i=>i.addEventListener('input',f));f();

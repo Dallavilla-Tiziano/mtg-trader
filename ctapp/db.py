@@ -27,7 +27,9 @@ market_stats = Table("market_stats", meta,
     Column("history_days", Integer), Column("signals", Integer))
 
 expansions = Table("expansions", meta,
-    Column("id", Integer, primary_key=True), Column("code", String(20)), Column("name", String(200)))
+    Column("id", Integer, primary_key=True), Column("code", String(20)), Column("name", String(200)),
+    Column("first_seen", Date),        # first scan that saw the set (empty for sets older than the app)
+    Column("release_date", Date))      # typed on the Settings page, optional
 
 # card catalog, for names and search
 blueprints = Table("blueprints", meta,
@@ -53,7 +55,23 @@ signals = Table("signals", meta,
     Column("target", Float),                         # resale listing price or reference
     Column("profit", Float), Column("margin", Float), Column("cash", Float),
     Column("offers", Integer), Column("confidence", String(10)), Column("score", Integer),
-    Column("seller_country", String(4)), Column("detail", Text))
+    Column("seller_country", String(4)), Column("detail", Text),
+    Column("sell_chance", Float),                    # chance a copy listed at target sells within the horizon
+    Column("days_to_sell", Float), Column("exp_profit", Float), Column("ahead", Integer))
+
+# New printings of existing cards, spotted in CardTrader's catalog
+reprints = Table("reprints", meta,
+    Column("blueprint_id", Integer, primary_key=True), Column("name", String(200), index=True),
+    Column("expansion_id", Integer), Column("set_name", String(200)), Column("first_seen", Date),
+    Column("older_sets", Integer))
+
+# Daily 14-day projections for followed items, scored when they come due
+forecasts = Table("forecasts", meta,
+    Column("made_on", Date, primary_key=True), Column("blueprint_id", Integer, primary_key=True),
+    Column("condition", String(30), primary_key=True), Column("language", String(10), primary_key=True),
+    Column("foil", String(10), primary_key=True),
+    Column("target_date", Date), Column("last_price", Float), Column("mid", Float), Column("low", Float),
+    Column("high", Float), Column("actual", Float), Column("scored_on", Date))
 
 # What happened after each buy signal (filled by the daily scan)
 outcomes = Table("outcomes", meta,

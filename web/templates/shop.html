@@ -13,11 +13,13 @@ countries you ignore, never below €0.02. The app never changes your prices.</p
 </div>
 {% for a in alerts %}<div class="alert {{ a.level }}">{{ a.message }}</div>{% endfor %}
 
-{% set order = [('spike','Price spike: sell what you hold before the floor drops'), ('target_reached','Target reached: selling now pays your target margin'),
+{% set order = [('reprint','Reprint coming: sell before the price drops'), ('buyout_held','Buyout on your card: sell into the spike'),
+                ('spike','Price spike: sell what you hold before the floor drops'), ('target_reached','Target reached: selling now pays your target margin'),
+                ('new_set','New set: prices usually keep falling for weeks'),
                 ('dead_stock','Dead stock: no sale for a long time'), ('undercut','Undercut: others list below your rule (your autopricer should react)')] %}
 {% for kind, title in order if kind in by_kind %}
 <h2 id="{{ kind }}">{{ title }} <span class="quiet">({{ by_kind[kind]|length }})</span></h2>
-<details {{ 'open' if kind in ('spike','target_reached') or by_kind[kind]|length <= 10 }}><summary>Show</summary>
+<details {{ 'open' if kind in ('reprint','buyout_held','spike','target_reached') or by_kind[kind]|length <= 10 }}><summary>Show</summary>
 <div class="tablewrap"><table class="sort"><thead><tr><th>Card</th><th class="n hs">Qty</th><th class="n">Your price</th>
 <th class="n">Rule / target</th><th class="n hs">Profit</th><th class="hs">Confidence</th><th class="hs">Why</th></tr></thead><tbody>
 {% for r in by_kind[kind] %}<tr><td class="name"><a href="{{ card_url(r.blueprint_id, r.condition, r.language, r.foil) }}">{{ r.name }}</a>

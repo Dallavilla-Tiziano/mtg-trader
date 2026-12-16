@@ -14,6 +14,16 @@ Sell (your listings)
 - target_reached: selling now leaves your cost plus your target margin.
 - dead_stock: no sale for 60 days while the floor drifts down.
 - undercut: someone lists below your autopricer's rule (it should react by itself).
+- buyout_held: a card you list just had a buyout-like spike: sell into it.
+- reprint: a new printing of a card you list appeared in CardTrader's catalog.
+- new_set: a card you list belongs to a set that appeared recently (prices usually keep falling).
+Avoid (market-wide)
+- buyout: cheapest price up 50%+ in a day while copies on sale vanished. Kept out of buy
+  ideas for 14 days.
+
+Every buy idea also gets the chance that a copy listed at your autopricer's price sells
+within the horizon (14 days by default), from the copies priced below yours and the
+item's estimated sales, and the expected profit = profit x that chance.
 
 Confidence comes from four checks on the resale reference (the 3rd-cheapest price):
 enough offers, two weeks of history, today within 20% of its 30-day median, and a steady
@@ -41,6 +51,31 @@ def confidence(offers: int, days: int, ref_now_c, ref_med30_c, ref_cv14, cap: st
     return label, score
 
 
+def sell_chance(ahead: int, rate: float, horizon: int = 14, drag: float = 0.7) -> float:
+    """Chance that at least ahead+1 copies sell within `horizon` days when about `rate`
+    copies sell a day (Poisson). `drag` discounts for new sellers listing below you."""
+    lam = max(0.0, rate) * horizon * drag
+    if lam <= 0:
+        return 0.0
+    term = math.exp(-lam)
+    cdf = term
+    for i in range(1, max(0, ahead) + 1):
+        term *= lam / i
+        cdf += term
+    return max(0.0, min(1.0, 1 - cdf))
+
+
+def days_to_sell(ahead: int, rate: float, drag: float = 0.7):
+    r = max(0.0, rate) * drag
+    return None if r <= 0 else round(min(365.0, (max(0, ahead) + 1) / r), 1)
+
+
+def queue_ahead(lad, resale_listing: float, bought: int = 1) -> int:
+    """Copies priced below where you would list, after you buy `bought` of the cheapest."""
+    mine = fees.shown_price(resale_listing)
+    return max(0, sum(q for p, q, *_ in lad if p < mine - 1e-9) - bought)
+
+
 def _accepted(k, s) -> bool:
     if k[1] == "-":
         return True
@@ -59,13 +94,18 @@ def _row(kind, side, k, meta, **kw):
          "name": bp.get("name"), "set_name": meta["set_name"],
          "category": meta["cats"].get(bp.get("category_id"), ""),
          "price": None, "qty": None, "target": None, "profit": None, "margin": None, "cash": None,
-         "offers": None, "confidence": "low", "score": 0, "seller_country": None, "detail": ""}
+         "offers": None, "confidence": "low", "score": 0, "seller_country": None, "detail": "",
+         "sell_chance": None, "days_to_sell": None, "exp_profit": None, "ahead": None}
     r.update(kw)
     for f in ("price", "target", "profit", "cash"):
         if r[f] is not None:
             r[f] = round(float(r[f]), 2)
     if r["margin"] is not None:
         r["margin"] = round(float(r["margin"]), 3)
+    if r["sell_chance"] is not None:
+        r["sell_chance"] = round(float(r["sell_chance"]), 3)
+        if r["profit"] is not None:
+            r["exp_profit"] = round(r["profit"] * r["sell_chance"], 2)
     return r
 
 
@@ -77,6 +117,7 @@ def _f(feats, name, i):
 def for_set(ladders: dict, index: dict, feats: dict, competitors: dict, meta: dict, ctx: dict) -> list:
     s, out = ctx["s"], []
     rate, vat, ship_in, dop = s["zero_fee_rate"], s["vat"], s["ship_in_per_card"], s["drop_off_per_card"]
+    horizon = s["sell_horizon_days"]
 
     def flip(buy, resale):
         return fees.flip_profit(buy, resale, ship_in, dop, rate, vat)
@@ -90,9 +131,61 @@ def for_set(ladders: dict, index: dict, feats: dict, competitors: dict, meta: di
     def ok_profit(p, m):
         return p >= s["min_profit"] and s["min_margin"] <= m <= s["max_margin"]
 
+    # how fast items of this set sell: copies sold a day per copy on sale (7-day estimate)
+    tot_sold = float(sum(feats["sold_7"])) if len(index) else 0.0
+    sale_days = int(feats.get("set_sold_days", 0))       # days with a sales estimate in the last week
+    tot_copies = sum(sum(x[1] for x in lad) for lad in ladders.values()) or 1
+    turnover = tot_sold / (tot_copies * sale_days) if sale_days and tot_sold else None
+
+    def selling(k, lad, resale):
+        """chance of selling, days to sell and copies ahead, for a copy listed at `resale`"""
+        if turnover is None:
+            return {}
+        i = index[k]
+        copies = sum(x[1] for x in lad)
+        r = (float(feats["sold_7"][i]) + 7 * turnover * copies) / (sale_days + 7)
+        ahead = queue_ahead(lad, resale)
+        return {"sell_chance": sell_chance(ahead, r, horizon), "days_to_sell": days_to_sell(ahead, r), "ahead": ahead,
+                "_rate": r}
+
+    def sell_note(x):
+        if not x:
+            return " Chance of selling unknown yet (no sales estimate for this set)."
+        sold = "under 0.1" if x["_rate"] < 0.1 else f"about {x['_rate']:.1f}"
+        rough = (f" Rough: only {sale_days} day{'s' if sale_days != 1 else ''} of sales data so far."
+                 if sale_days < 7 else "")
+        return (f" {x['ahead']} cop{'y' if x['ahead'] == 1 else 'ies'} below your price, {sold} sold a day: "
+                f"{x['sell_chance'] * 100:.0f}% chance to sell within {horizon} days.{rough}")
+
+    def strip(x):
+        return {k: v for k, v in x.items() if not k.startswith("_")}
+
+    # buyouts: cheapest price up 50%+ in a day while copies on sale vanished
+    shocked = set()
+    for k, lad in ladders.items():
+        i = index[k]
+        f1, c1 = _f(feats, "floor_1", i), _f(feats, "copies_1", i)
+        f_now, c_now = lad[0][0] * 100, sum(x[1] for x in lad)
+        if f1 and c1 and f1 >= 100 and f_now >= 1.5 * f1 and (c1 - c_now) >= max(3, 0.3 * c1):
+            shocked.add(k)
+            why = (f"Cheapest price went from €{f1 / 100:.2f} to €{lad[0][0]:.2f} in a day while copies on sale "
+                   f"fell from {int(c1)} to {c_now}. Looks like a buyout: these often give back about half within a week.")
+            out.append(_row("buyout", "avoid", k, meta, price=lad[0][0], target=f1 / 100, offers=len(lad),
+                            confidence="medium", score=3, detail=why + " Don't chase it."))
+            if k in ctx["inv_keys"]:
+                out.append(_row("buyout_held", "sell", k, meta, price=lad[0][0], target=lad[0][0], offers=len(lad),
+                                confidence="medium", score=3,
+                                detail=why + " You list this card: selling into the spike usually beats waiting. "
+                                             "Your autopricer follows the new prices, so check your copies still sell."))
+    blocked = shocked | ctx["recent_shocks"]
+
+    if meta.get("young_days") is not None:        # new set: no buy ideas until prices settle
+        out += sell_side(ladders, index, feats, competitors, meta, ctx)
+        return out
+
     underpriced = set()
     for k, lad in ladders.items():
-        if not _accepted(k, s):
+        if not _accepted(k, s) or k in blocked:
             continue
         prices = [x[0] for x in lad]
         floor, fq = lad[0][0], lad[0][1]
@@ -104,15 +197,17 @@ def for_set(ladders: dict, index: dict, feats: dict, competitors: dict, meta: di
             p, m = flip(floor, resale)
             if ok_profit(p, m):
                 c, sc = conf(k)
+                x = selling(k, lad, resale)
                 underpriced.add(k)
                 out.append(_row("underpriced", "buy", k, meta, price=floor, qty=fq, target=resale, profit=p,
                                 margin=m, cash=floor + ship_in, offers=len(prices), confidence=c, score=sc,
-                                seller_country=lad[0][3],
-                                detail=f"Next offers €{prices[1]:.2f}, €{prices[2]:.2f}; you would list at €{resale:.2f}."))
+                                seller_country=lad[0][3], **strip(x),
+                                detail=f"Next offers €{prices[1]:.2f}, €{prices[2]:.2f}; you would list at €{resale:.2f}."
+                                       + sell_note(x)))
 
     # variant gaps
     for k, lad in ladders.items():
-        if not _accepted(k, s) or k in underpriced or len(lad) < 3:
+        if not _accepted(k, s) or k in underpriced or k in blocked or len(lad) < 3:
             continue
         other, why = None, ""
         if k[1] == "Near Mint":
@@ -130,17 +225,18 @@ def for_set(ladders: dict, index: dict, feats: dict, competitors: dict, meta: di
         p, m = flip(lad[0][0], resale)
         if ok_profit(p, m):
             c, sc = conf(k)
+            x = selling(k, lad, resale)
             out.append(_row("variant_gap", "buy", k, meta, price=lad[0][0], qty=lad[0][1], target=resale, profit=p,
                             margin=m, cash=lad[0][0] + ship_in, offers=len(lad), confidence=c, score=sc,
-                            seller_country=lad[0][3],
+                            seller_country=lad[0][3], **strip(x),
                             detail=f"Cheapest {why} copy costs €{other[0][0]:.2f}; this one €{lad[0][0]:.2f}. "
-                                   f"Resale counted just under the {why} price: €{resale:.2f}."))
+                                   f"Resale counted just under the {why} price: €{resale:.2f}." + sell_note(x)))
 
     # trends: need history
     for k, lad in ladders.items():
         i = index[k]
         days = int(feats["days"][i])
-        if days < 8 or not _accepted(k, s) or len(lad) < 3:
+        if days < 8 or not _accepted(k, s) or len(lad) < 3 or k in blocked:
             continue
         f_now, c_now = lad[0][0] * 100, sum(x[1] for x in lad)
         prices = [x[0] for x in lad]
@@ -153,18 +249,22 @@ def for_set(ladders: dict, index: dict, feats: dict, competitors: dict, meta: di
         if (k[1] != "-" and f_now >= 100 and f7 and c7 and c_now <= 0.8 * c7 and f_now >= 1.10 * f7
                 and sold7 >= 3 and sold3 / 3 > sold47 / 4 and steps >= 4):
             sc = sum([len(lad) >= 10, days >= 14, sold7 >= 5, steps >= 5])
+            x = selling(k, lad, resale)
             out.append(_row("supply_drying", "buy", k, meta, price=prices[0], qty=lad[0][1], target=resale,
                             profit=p, margin=m, cash=prices[0] + ship_in, offers=len(lad),
                             confidence="medium" if sc >= 3 else "low", score=int(sc), seller_country=lad[0][3],
+                            **strip(x),
                             detail=f"Copies on sale {int(c7)} a week ago, {c_now} now; floor "
                                    f"{(f_now / f7 - 1) * 100:+.0f}% in 7 days; about {int(sold7)} sold this week. "
                                    "Speculative: keep the stake small."))
         f14, c14 = _f(feats, "floor_14", i), _f(feats, "copies_14", i)
         if k[1] == "-" and days >= 15 and f14 and c14 and f_now >= 1.10 * f14 and c_now <= 0.8 * c14:
             sc = sum([len(lad) >= 5, days >= 30, sold7 >= 1, steps >= 3])
+            x = selling(k, lad, resale)
             out.append(_row("sealed_oop", "buy", k, meta, price=prices[0], qty=lad[0][1], target=resale,
                             profit=p, margin=m, cash=prices[0] + ship_in, offers=len(lad),
                             confidence="medium" if sc >= 3 else "low", score=int(sc), seller_country=lad[0][3],
+                            **strip(x),
                             detail=f"Floor {(f_now / f14 - 1) * 100:+.0f}% in 14 days while copies on sale went "
                                    f"from {int(c14)} to {c_now}. Long hold: cash stays locked for months."))
 
@@ -183,6 +283,13 @@ def sell_side(ladders, index, feats, competitors, meta, ctx) -> list:
         i = index.get(k)
         days = int(feats["days"][i]) if i is not None else 0
         lad = ladders.get(k)
+        young = meta.get("young_days")
+        if young is not None and my_price >= 1.0:
+            out.append(_row("new_set", "sell", k, meta, price=my_price, qty=qty, target=rule, offers=len(lad) if lad else 0,
+                            confidence="medium", score=3,
+                            detail=f"{meta['set_name']} is a new set ({meta.get('young_text') or 'recent'}). "
+                                   "Singles from new sets usually keep falling for 3 to 12 weeks after release: "
+                                   "selling early tends to pay more than waiting."))
         if i is not None and days >= 30 and lad and len(lad) > 2:
             med90 = _f(feats, "p3_med90", i)
             c7 = _f(feats, "copies_7", i)
@@ -221,6 +328,72 @@ def sell_side(ladders, index, feats, competitors, meta, ctx) -> list:
     return out
 
 
+BASIC_LANDS = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes", "Snow-Covered Plains",
+               "Snow-Covered Island", "Snow-Covered Swamp", "Snow-Covered Mountain", "Snow-Covered Forest",
+               "Snow-Covered Wastes"}
+
+
+# small premium or promo products: almost all reprints, printed in too few copies to move prices much
+MINOR_PRODUCTS = ("Secret Lair", "The List", "Promos", "Promo Pack", "Art Series", "Tokens", "Oversized", "Box Toppers",
+                  "Judge Gift", "Prerelease", "Playtest")
+
+
+def is_minor_product(set_name: str) -> bool:
+    return any(m.lower() in (set_name or "").lower() for m in MINOR_PRODUCTS)
+
+
+def find_reprints(bps: list, eid: int, set_name: str, cats: dict, known_ids: set, names: dict, day) -> list:
+    """Cards new in CardTrader's catalog whose name already exists in an older set.
+    `names` must only hold sets that are clearly older (not companion products of the same release)."""
+    if not known_ids or is_minor_product(set_name):     # first run, or a small premium/promo product
+        return []
+    out = []
+    for b in bps:
+        if b["id"] in known_ids or cats.get(b.get("category_id")) != "Single Card":
+            continue
+        name = b.get("name")
+        if not name or name in BASIC_LANDS:
+            continue
+        others = names.get(name, set()) - {eid}
+        if others:
+            out.append({"blueprint_id": b["id"], "name": name, "expansion_id": eid, "set_name": set_name,
+                        "first_seen": day, "older_sets": len(others)})
+    return out
+
+
+def drop_reprinted(sigs: list, reprinted: dict) -> tuple[list, int]:
+    """Buy ideas for cards with a reprint spotted recently are removed (reprints usually fall)."""
+    keep, dropped = [], 0
+    for r in sigs:
+        rp = reprinted.get(r["name"])
+        if r["side"] == "buy" and rp and r["blueprint_id"] not in rp["new_ids"]:
+            dropped += 1
+            continue
+        keep.append(r)
+    return keep, dropped
+
+
+def reprint_rows(shop_rows: list, reprinted: dict) -> list:
+    """Sell alerts for your listings of cards that just got a new printing."""
+    out, seen = [], set()
+    for r in shop_rows:
+        rp = reprinted.get(r["name"])
+        k = (r["blueprint_id"], r["condition"], r["language"], r["foil"])
+        if not rp or r["blueprint_id"] in rp["new_ids"] or k in seen or r["my_price"] < 0.5:
+            continue
+        seen.add(k)
+        out.append({"kind": "reprint", "side": "sell", "blueprint_id": r["blueprint_id"], "condition": r["condition"],
+                    "language": r["language"], "foil": r["foil"], "name": r["name"], "set_name": r["set_name"],
+                    "category": "", "price": r["my_price"], "qty": r["qty"], "target": r["rule_price"],
+                    "profit": None, "margin": None, "cash": None, "offers": r["competitors"], "confidence": "high",
+                    "score": 4, "seller_country": None, "sell_chance": None, "days_to_sell": None,
+                    "exp_profit": None, "ahead": None,
+                    "detail": f"New printing spotted in {rp['set_name']} on {rp['first_seen']:%d %b}. Reprinted cards "
+                              "usually lose about 15% within days of the announcement and up to 40% by a month "
+                              "after release: sell now, or at least don't hold above the market."})
+    return out
+
+
 def undercut_rows(shop_rows: list, day) -> list:
     out = []
     for r in shop_rows:
@@ -231,6 +404,7 @@ def undercut_rows(shop_rows: list, day) -> list:
                     "name": r["name"], "set_name": r["set_name"], "category": "", "price": r["my_price"],
                     "qty": r["qty"], "target": r["rule_price"], "profit": None, "margin": None, "cash": None,
                     "offers": r["competitors"], "confidence": "high", "score": 4, "seller_country": None,
+                    "sell_chance": None, "days_to_sell": None, "exp_profit": None, "ahead": None,
                     "detail": f"Others list below you: your rule says €{r['rule_price']:.2f}, you are at "
                               f"€{r['my_price']:.2f}. Your autopricer should follow on its next pass."})
     # one row per key

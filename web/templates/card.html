@@ -8,6 +8,8 @@
 {% if in_basket %}<span class="quiet">In basket</span>{% else %}<button class="small" data-post="/basket/add" data-blueprint_id="{{ sel[0] }}" data-condition="{{ sel[1] }}" data-language="{{ sel[2] }}" data-foil="{{ sel[3] }}" data-qty="1" data-done="In basket">+ Basket</button>{% endif %}
 {% endif %}</p>
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+{% if reprint %}<div class="alert high">Reprint spotted: a new printing appeared in {{ reprint.set_name }} on {{ reprint.first_seen.strftime('%d %b') }}.
+Reprinted cards usually lose about 15% within days and up to 40% by a month after release.</div>{% endif %}
 
 <div class="grid2">
 <div>
@@ -46,6 +48,9 @@
 <span class="quiet">(80% range €{{ "%.2f"|format(fc[2]) }}–€{{ "%.2f"|format(fc[3]) }}). A straight-line trend over the last 30 days,
 slowed down because prices rarely keep trending. A guide, not a promise.</span></p>
 {% elif n_hist %}<p class="quiet">A trend projection appears after 3 weeks of history.</p>{% endif %}
+{% if board %}<p class="quiet">Scoreboard, last {{ board.days }} days ({{ board.n }} projections checked): the projection was closer than
+"the price won't change" {{ "%.0f"|format(board.closer*100) }}% of the time; average miss €{{ "%.2f"|format(board.err_model) }} against
+€{{ "%.2f"|format(board.err_naive) }}; the real price was inside the 80% range {{ "%.0f"|format(board.inside*100) }}% of the time.</p>{% endif %}
 {% if series %}<details><summary>Day by day</summary><div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>Date</th><th class="n">Cheapest</th><th class="n">3rd</th><th class="n hs">Offers</th><th class="n">Copies</th><th class="n">Sold</th></tr></thead><tbody>
 {% for p in series %}<tr><td>{{ p.date.strftime('%d %b') }}</td><td class="n">{{ "€%.2f"|format(p.floor) if p.floor else "none" }}</td><td class="n">{{ "€%.2f"|format(p.p3) if p.p3 }}</td>
 <td class="n hs">{{ p.offers }}</td><td class="n">{{ p.copies }}</td><td class="n">{{ p.sold }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}

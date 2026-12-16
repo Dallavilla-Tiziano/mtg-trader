@@ -38,6 +38,15 @@ FIELDS = {
                        "Zero from these countries takes weeks; your autopricer ignores them too."),
     "cash_budget": (300.0, float, "Buy ideas", "Cash you can keep in stock (€)",
                     "The digest and Today only suggest ideas that fit in it."),
+    "sell_horizon_days": (14, int, "Buy ideas", "Selling horizon (days)",
+                          "The chance of selling is the chance your copy sells within this many days."),
+    "min_sell_chance": (0.25, float, "Buy ideas", "Lowest chance of selling for Today and the digest",
+                        "0.25 = 25%. Ideas below it stay on the Buy page only."),
+    "new_set_weeks": (8, int, "Buy ideas", "No buy ideas from a set for this many weeks",
+                      "Counted from the release date you type below, or else from the day the set first "
+                      "appeared on CardTrader (usually during previews, a few weeks before release)."),
+    "reprint_days": (60, int, "Buy ideas", "Days to avoid a card after a reprint is spotted",
+                     "Buy ideas for the card are hidden and your listings get a sell alert."),
     # sell signals
     "target_margin": (0.30, float, "Sell signals", "Target margin on cards you bought",
                       "Target reached when the net sale value is your cost plus this share."),

@@ -58,6 +58,14 @@ def client(tmp_path, monkeypatch):
         c.execute(db.order_items.insert(), [{"order_id": 1, "line": 0, "blueprint_id": 5, "name": "Test Card",
                                              "set_name": "Test Set", "condition": "Near Mint", "language": "en",
                                              "foil": False, "qty": 1, "price": 2.9}])
+        c.execute(db.signals.insert(), [dict(base, date=TODAY, kind="buyout", side="avoid", price=9.0, target=4.0,
+                                             confidence="medium", score=3, detail="jumped")])
+        c.execute(db.reprints.insert(), [{"blueprint_id": 999, "name": "Test Card", "expansion_id": 2,
+                                          "set_name": "Newer Set", "first_seen": TODAY, "older_sets": 1}])
+        c.execute(db.forecasts.insert(), [{"made_on": TODAY - dt.timedelta(days=14), "blueprint_id": 5,
+                                           "condition": "Near Mint", "language": "en", "foil": "nonfoil",
+                                           "target_date": TODAY, "last_price": 2.0, "mid": 2.2, "low": 1.8,
+                                           "high": 2.6, "actual": 2.1, "scored_on": TODAY}])
         for n, d in enumerate([TODAY - dt.timedelta(days=1), TODAY]):
             history.store_day(c, d, 1, {history.code(k): (200 + n * 10, 260, 4, 4, n)}, None if n == 0 else
                               {history.code(k): (200, 260, 4, 4, 0)})
@@ -105,3 +113,13 @@ def test_basket_and_watchlist_buttons(client):
 def test_settings_save(client):
     r = client.post("/settings", data={"min_profit": "2", "cash_budget": "500"}, follow_redirects=True)
     assert "Saved" in r.text and 'value="500.0"' in r.text
+
+
+def test_buyouts_reprints_and_scoreboard_shown(client):
+    buy = client.get("/buy").text
+    assert "Possible buyouts today (1)" in buy and "Reprints spotted (1)" in buy and "Newer Set" in buy
+    assert "Reprint spotted" in client.get("/card/5?c=Near Mint&l=en&f=nonfoil").text
+    st = client.get("/settings").text
+    assert "1 projections checked" in st and "Set release dates" in st
+    r = client.post("/settings/sets", data={"rel_1": "2026-12-01"}, follow_redirects=True)
+    assert 'value="2026-12-01"' in r.text

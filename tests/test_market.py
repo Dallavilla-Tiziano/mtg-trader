@@ -31,7 +31,8 @@ def make_ctx(eng, day=DAY, inventory=(), book=None, tracked=()):
     return {"me": 999, "s": settings.derive(settings.defaults()), "day": day, "dry_run": False, "engine": eng,
             "cats": {1: "Single Card", 2: "Sealed"}, "inv_keys": set(inv_by_key),
             "inv_by_bp": signals.ByBlueprint(inv_by_key.items()), "book": book or portfolio.Book(),
-            "past_by_bp": {}, "tracked_by_bp": signals.ByBlueprint((k, None) for k in tracked), "bp_counts": {}}
+            "past_by_bp": {}, "tracked_by_bp": signals.ByBlueprint((k, None) for k in tracked), "bp_counts": {},
+            "recent_shocks": set(), "young_sets": {}, "young_text": {}, "known_bp_ids": set(), "names": {}}
 
 
 EXP = {"id": 1, "name": "Test Set"}
@@ -175,3 +176,83 @@ def test_one_shop_ladder_is_not_underpriced(tmp_path, monkeypatch, eng):
     lad = [offer(0, 28.39, seller=1)] + [offer(i, p, seller=2) for i, p in enumerate([49.63, 50.63, 51.63, 53.63, 59.63, 68.63], 1)]
     r = run_set({"5": lad}, make_ctx(eng))
     assert not [s for s in r["signals"] if s["kind"] == "underpriced"]
+
+
+
+def test_chance_of_selling():
+    assert signals.sell_chance(0, 0.0) == 0.0
+    # 2 copies ahead of you, about 1 sold a day: very likely within 14 days
+    assert signals.sell_chance(2, 1.0) > 0.95
+    # 20 copies ahead and one sale every 10 days: very unlikely
+    assert signals.sell_chance(20, 0.1) < 0.01
+    assert signals.days_to_sell(2, 1.0) == round(3 / 0.7, 1)
+    lad = [(10.0, 1, 1, "IT"), (12.0, 2, 2, "IT"), (12.5, 1, 3, "IT"), (13.0, 1, 4, "IT")]
+    # after buying the €10 copy you list 1 cent under the 3rd-cheapest offer (€13.00):
+    # the 2 copies at €12.00 and the one at €12.50 are ahead of you
+    from ctapp import fees
+    assert signals.queue_ahead(lad, fees.autopricer_listing([12.0, 12.5, 13.0])) == 3
+
+
+def test_ideas_get_chance_of_selling_from_sales(tmp_path, monkeypatch, eng):
+    monkeypatch.setattr(market, "SNAPSHOT_DIR", tmp_path)
+    prices = [14.00, 17.50, 17.80, 18.10, 18.20, 18.30, 18.40]
+    lad = [offer(i, p, seller=100 + i) for i, p in enumerate(prices)]
+    with gzip.open(tmp_path / "1.json.gz", "wt") as f:       # yesterday two more copies were on sale
+        json.dump({str(i): [list(KEY), 1, 100 + i] for i in range(7)} | {"50": [list(KEY), 1, 101], "51": [list(KEY), 1, 102]}, f)
+    r = run_set({"5": lad}, make_ctx(eng))
+    c = next(s for s in r["signals"] if s["kind"] == "underpriced")
+    assert c["ahead"] == 2 and 0 < c["sell_chance"] <= 1 and c["exp_profit"] == round(c["profit"] * c["sell_chance"], 2)
+    assert "chance to sell" in c["detail"]
+
+
+def test_buyout_flagged_and_kept_out_of_ideas(tmp_path, monkeypatch, eng):
+    monkeypatch.setattr(market, "SNAPSHOT_DIR", tmp_path)
+    _store_history(eng, 1, KEY, [(200, 230, 10, 20, 0)], DAY)       # yesterday: €2.00, 20 copies
+    lad = [offer(i, p, seller=100 + i) for i, p in enumerate([3.50, 5.00, 5.10, 5.20, 5.30, 5.40, 5.50])]
+    inv = [{"id": 1, "blueprint_id": 5, "price_cents": 300, "quantity": 1,
+            "properties_hash": {"condition": "Near Mint", "mtg_language": "en", "mtg_foil": False}}]
+    r = run_set({"5": lad}, make_ctx(eng, inventory=inv))
+    assert {"buyout", "buyout_held"} <= set(kinds(r))
+    assert not [s for s in r["signals"] if s["side"] == "buy"]       # never suggested while the ladder is pumped
+
+
+def test_new_set_gives_no_buy_ideas_and_a_sell_hint(tmp_path, monkeypatch, eng):
+    monkeypatch.setattr(market, "SNAPSHOT_DIR", tmp_path)
+    prices = [14.00, 17.50, 17.80, 18.10, 18.20, 18.30, 18.40]
+    lad = [offer(i, p, seller=100 + i) for i, p in enumerate(prices)]
+    inv = [{"id": 1, "blueprint_id": 5, "price_cents": 1800, "quantity": 1,
+            "properties_hash": {"condition": "Near Mint", "mtg_language": "en", "mtg_foil": False}}]
+    ctx = make_ctx(eng, inventory=inv)
+    ctx["young_sets"], ctx["young_text"] = {1: 10}, {1: "appeared on CardTrader 10 days ago"}
+    r = run_set({"5": lad}, ctx)
+    assert kinds(r) == ["new_set"] and "10 days ago" in r["signals"][0]["detail"]
+
+
+def test_reprints_spotted_hidden_from_ideas_and_flagged_on_listings():
+    cats = {1: "Single Card"}
+    names = {"Test Card": {1}, "Island": {1}}
+    bps = [{"id": 900, "name": "Test Card", "category_id": 1}, {"id": 901, "name": "Island", "category_id": 1},
+           {"id": 902, "name": "Brand New Card", "category_id": 1}]
+    found = signals.find_reprints(bps, 2, "New Set", cats, {5, 6}, names, DAY)
+    assert [x["name"] for x in found] == ["Test Card"]                  # basic lands and new cards are not reprints
+    assert signals.find_reprints(bps, 2, "New Set", cats, set(), names, DAY) == []    # first run: nothing to compare
+    reprinted = {"Test Card": {"set_name": "New Set", "first_seen": DAY, "new_ids": {900}}}
+    idea = {"side": "buy", "name": "Test Card", "blueprint_id": 5}
+    new_printing = {"side": "buy", "name": "Test Card", "blueprint_id": 900}
+    kept, dropped = signals.drop_reprinted([idea, new_printing], reprinted)
+    assert kept == [new_printing] and dropped == 1
+    shop = [{"blueprint_id": 5, "condition": "Near Mint", "language": "en", "foil": "nonfoil", "name": "Test Card",
+             "set_name": "Old Set", "my_price": 3.0, "qty": 1, "rule_price": 2.9, "competitors": 5}]
+    rows = signals.reprint_rows(shop, reprinted)
+    assert len(rows) == 1 and rows[0]["kind"] == "reprint" and "New Set" in rows[0]["detail"]
+
+
+def test_forecasts_are_scored_against_no_change(eng):
+    from ctapp import market as m
+    k = dict(blueprint_id=5, condition="Near Mint", language="en", foil="nonfoil")
+    d0 = DAY - dt.timedelta(days=14)
+    with eng.begin() as conn:
+        m.score_forecasts(conn, d0, [dict(k, floor=10.0, forecast_14d=12.0, forecast_low=9.0, forecast_high=14.0)])
+        m.score_forecasts(conn, DAY, [dict(k, floor=11.5, forecast_14d=None, forecast_low=None, forecast_high=None)])
+        rows = conn.execute(select(db.forecasts)).fetchall()
+    assert len(rows) == 1 and rows[0].actual == 11.5 and rows[0].scored_on == DAY

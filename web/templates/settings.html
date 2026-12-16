@@ -25,6 +25,22 @@ about €{{ "%.2f"|format(box_ship / box_cards if box_cards else 0) }} per card.
     <div class="sub">free plan: 512 MB. History takes about 35 MB a month; you get an alert at 400 MB.</div></div>
 </div>
 
+<h3 style="margin-top:18px">Forecast scoreboard</h3>
+{% if board %}<p>Last {{ board.days }} days, {{ board.n }} projections checked when they came due: closer than "the price won't change"
+<b>{{ "%.0f"|format(board.closer*100) }}%</b> of the time; average miss €{{ "%.2f"|format(board.err_model) }} against
+€{{ "%.2f"|format(board.err_naive) }} for "no change"; real price inside the 80% range {{ "%.0f"|format(board.inside*100) }}% of the time.
+If the projection does not beat "no change", treat it as decoration.</p>
+{% else %}<p class="quiet">Projections start after 3 weeks of history and are checked 14 days later, so the first scores appear in about 5 weeks.</p>{% endif %}
+
+<h2 id="sets">Set release dates</h2>
+<p class="quiet">Buy ideas skip sets for {{ groups['Buy ideas']|selectattr('key','equalto','new_set_weeks')|map(attribute='value')|first }} weeks.
+A set's age counts from the release date you type here, or else from the day it first appeared on CardTrader. Sets older than the app
+have no date and are treated as old. Only the 40 newest sets are listed.</p>
+<form method="post" action="/settings/sets"><div class="tablewrap"><table><thead><tr><th>Set</th><th class="hs">First seen</th><th>Release date</th></tr></thead><tbody>
+{% for x in sets %}<tr><td class="wrap">{{ x.name }}</td><td class="hs">{{ x.first_seen.strftime('%d %b %Y') if x.first_seen else "before the app" }}</td>
+<td><input type="date" name="rel_{{ x.id }}" value="{{ x.release_date or '' }}"></td></tr>{% endfor %}
+</tbody></table></div><p><button>Save release dates</button></p></form>
+
 <h2>Morning digest</h2>
 <p class="quiet">After each daily scan the app can send this to Telegram. To turn it on: in Telegram, write to <b>@BotFather</b>,
 send <code>/newbot</code> and copy the token it gives you; then write any message to your new bot and open

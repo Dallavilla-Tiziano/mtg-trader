@@ -98,7 +98,12 @@ class SetHistory:
             cnt14 = np.sum(~np.isnan(p14), axis=1)
             cv = np.nanstd(p14, axis=1) / np.nanmean(p14, axis=1)
             out["p3_cv14"] = np.where(cnt14 >= 5, cv, np.nan)
+            out["floor_1"], out["p3_1"], out["copies_1"] = col_at(floor, 1), col_at(p3, 1), col_at(copies, 1)
             out["sold_7"] = np.nansum(sold[:, age < 7], axis=1)
+            out["sold_days"] = np.sum(~np.isnan(floor[:, age < 7]), axis=1)
+            # days in the last week with any sales estimate in this set (the first stored day has none)
+            per_day = np.nansum(sold[:, age < 7], axis=0) if n else np.zeros(0)
+            out["set_sold_days"] = int(np.sum(per_day > 0))
             out["sold_3"] = np.nansum(sold[:, age < 3], axis=1)
             out["sold_4to7"] = np.nansum(sold[:, (age >= 3) & (age < 7)], axis=1)
             c7 = copies[:, age <= 7]

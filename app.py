@@ -186,6 +186,21 @@ def _usable(o):
     return not (ph.get("altered") or ph.get("signed") or o.get("graded"))
 
 
+def market_board(conn, days: int = 45):
+    """How the 14-day projections did against 'the price will not change' (see market.forecast_scoreboard)."""
+    f = db.forecasts.c
+    rows = conn.execute(select(db.forecasts).where(f.scored_on.is_not(None),
+                                                   f.scored_on >= dt.date.today() - dt.timedelta(days=days))).fetchall()
+    if not rows:
+        return None
+    n = len(rows)
+    return {"n": n, "days": days,
+            "err_model": sum(abs(r.actual - r.mid) for r in rows) / n,
+            "err_naive": sum(abs(r.actual - r.last_price) for r in rows) / n,
+            "closer": sum(1 for r in rows if abs(r.actual - r.mid) < abs(r.actual - r.last_price)) / n,
+            "inside": sum(1 for r in rows if r.low <= r.actual <= r.high) / n}
+
+
 # ---------- Today ----------
 @app.get("/", response_class=HTMLResponse)
 def today(request: Request):
@@ -194,19 +209,23 @@ def today(request: Request):
         d = _latest_date(conn, db.market_stats)
         stats = conn.execute(select(db.market_stats).where(db.market_stats.c.date == d)).first() if d else None
         sigs = conn.execute(select(db.signals).where(db.signals.c.date == d)).fetchall() if d else []
-        ideas, cash = digest.pick_ideas([r for r in sigs if (r.price or 0) <= s["max_buy"]], s["cash_budget"], 10)
+        ideas, cash = digest.pick_ideas([r for r in sigs if (r.price or 0) <= s["max_buy"]], s["cash_budget"], 10,
+                                        s["min_sell_chance"])
         look = [] if ideas else sorted([r for r in sigs if r.side == "buy" and (r.price or 0) <= s["max_buy"]],
-                                       key=lambda r: -(r.profit or 0))[:10]
+                                       key=lambda r: -digest.idea_value(r))[:10]
         sell_counts = defaultdict(int)
         for r in sigs:
-            if r.side != "buy":
+            if r.side in ("sell", "reprice"):
                 sell_counts[r.kind] += 1
+        n_buyouts = sum(1 for r in sigs if r.kind == "buyout")
+        n_reprints = conn.execute(select(func.count()).select_from(db.reprints).where(
+            db.reprints.c.first_seen >= dt.date.today() - dt.timedelta(days=s["reprint_days"]))).scalar() or 0
         alerts = conn.execute(select(db.alerts).where(db.alerts.c.date == d)).fetchall() if d else []
         movers = conn.execute(select(db.tracked).where(db.tracked.c.change_7d.is_not(None))
                               .order_by(desc(func.abs(db.tracked.c.change_7d))).limit(8)).fetchall()
         bask = conn.execute(select(func.count(), func.sum(db.basket.c.qty))).one()
         ctx = {"stats": stats, "ideas": ideas, "cash": cash, "look": look, "s": s, "alerts": alerts,
-               "late": _scan_alert(d), "sell_counts": dict(sell_counts),
+               "late": _scan_alert(d), "sell_counts": dict(sell_counts), "n_buyouts": n_buyouts, "n_reprints": n_reprints,
                "n_buy": sum(1 for r in sigs if r.side == "buy"),
                "n_conf": sum(1 for r in sigs if r.side == "buy" and r.confidence in ("high", "medium")),
                "open_orders": _open_orders(conn), "week": _week_so_far(conn), "movers": movers,
@@ -219,7 +238,8 @@ def today(request: Request):
 # ---------- Buy ----------
 KIND_LABEL = {"underpriced": "Underpriced", "variant_gap": "Variant gap", "supply_drying": "Supply drying up",
               "sealed_oop": "Sealed going out of print", "spike": "Spike", "target_reached": "Target reached",
-              "dead_stock": "Dead stock", "undercut": "Undercut"}
+              "dead_stock": "Dead stock", "undercut": "Undercut", "buyout": "Possible buyout",
+              "buyout_held": "Buyout on your card", "reprint": "Reprint coming", "new_set": "New set"}
 templates.env.globals["KIND_LABEL"] = KIND_LABEL
 
 
@@ -228,8 +248,14 @@ def buy(request: Request):
     with db.engine().connect() as conn:
         s = settings_mod.load(conn)
         d = _latest_date(conn, db.signals)
-        rows = conn.execute(select(db.signals).where(db.signals.c.date == d, db.signals.c.side == "buy")
-                            .order_by(desc(db.signals.c.score), desc(db.signals.c.profit))).fetchall() if d else []
+        rows = conn.execute(select(db.signals).where(db.signals.c.date == d, db.signals.c.side == "buy")).fetchall() if d else []
+        rows = sorted(rows, key=lambda r: (-(r.score or 0), -digest.idea_value(r)))
+        buyouts = conn.execute(select(db.signals).where(db.signals.c.date == d, db.signals.c.kind == "buyout")
+                               .order_by(desc(db.signals.c.price))).fetchall() if d else []
+        reprints = conn.execute(select(db.reprints).where(
+            db.reprints.c.first_seen >= dt.date.today() - dt.timedelta(days=s["reprint_days"]))
+            .order_by(desc(db.reprints.c.first_seen), db.reprints.c.name)).fetchall()
+        mine_names = {r.name for r in conn.execute(select(db.shop_check.c.name))}
         in_basket = _keyset(conn, db.basket)
         hist_days = conn.execute(select(func.count(distinct(db.price_days.c.date)))).scalar() or 0
     kinds = defaultdict(int)
@@ -237,6 +263,7 @@ def buy(request: Request):
         kinds[r.kind] += 1
     return templates.TemplateResponse(request, "buy.html", {
         "rows": rows, "date": d, "page": "buy", "s": s, "kinds": dict(kinds), "in_basket": in_basket,
+        "buyouts": buyouts, "reprints": reprints, "mine_names": mine_names,
         "has_conf": any(r.confidence in ("high", "medium") for r in rows), "hist_days": hist_days})
 
 
@@ -301,6 +328,9 @@ def card(request: Request, bp: int, c: str = "", l: str = "", f: str = ""):
             db.tracked.c.blueprint_id == bp, db.tracked.c.condition == sel[1], db.tracked.c.language == sel[2],
             db.tracked.c.foil == sel[3]))).first() if sel else None
         mine = conn.execute(select(db.shop_check).where(db.shop_check.c.blueprint_id == bp)).fetchall()
+        board = market_board(conn)
+        reprint = conn.execute(select(db.reprints).where(db.reprints.c.name == name).order_by(
+            desc(db.reprints.c.first_seen)).limit(1)).first() if name else None
         watched, in_basket = (sel in _keyset(conn, db.watchlist)), (sel in _keyset(conn, db.basket))
     var_rows = sorted(((k, {"floor": vv["zero"][0][0] if vv["zero"] else None, "offers": len(vv["zero"]),
                             "copies": sum(x[1] for x in vv["zero"]),
@@ -311,7 +341,8 @@ def card(request: Request, bp: int, c: str = "", l: str = "", f: str = ""):
         "page": "", "bp": bp, "name": name, "set_name": set_name, "sel": sel, "v": v, "error": error,
         "variants": var_rows, "lines": lines, "resale": resale, "series": series[-30:][::-1], "fc": fc,
         "chart": Markup(chart), "ladder": Markup(ladder_svg), "sigs": sigs, "tracked": tracked, "mine": mine,
-        "watched": watched, "in_basket": in_basket, "s": s, "n_hist": len([p for p in series if p["floor"]])})
+        "watched": watched, "in_basket": in_basket, "s": s, "n_hist": len([p for p in series if p["floor"]]),
+        "board": board, "reprint": reprint})
 
 
 @app.get("/search", response_class=HTMLResponse)
@@ -514,7 +545,7 @@ def shop(request: Request):
         d = _latest_date(conn, db.alerts)
         alerts = conn.execute(select(db.alerts).where(db.alerts.c.date == d)).fetchall() if d else []
         sd = _latest_date(conn, db.signals)
-        sells = conn.execute(select(db.signals).where(db.signals.c.date == sd, db.signals.c.side != "buy")
+        sells = conn.execute(select(db.signals).where(db.signals.c.date == sd, db.signals.c.side.in_(["sell", "reprice"]))
                              .order_by(desc(db.signals.c.price))).fetchall() if sd else []
     counts = defaultdict(int)
     value = {"copies": 0, "listed": 0.0, "net": 0.0, "cost": 0.0, "with_cost": 0}
@@ -632,6 +663,8 @@ def settings_page(request: Request, saved: int = 0, err: str = ""):
                                                           db.orders.c.state.not_in(["canceled"]))
                                   .order_by(desc(db.orders.c.paid_at)).limit(10)).fetchall()
         preview = digest.build(conn)
+        board = market_board(conn)
+        sets = conn.execute(select(db.expansions).order_by(desc(db.expansions.c.id)).limit(40)).fetchall()
     ship = sum(o.shipping or 0 for o in zero_boxes)
     cards = sum(o.cards or 0 for o in zero_boxes)
     groups = defaultdict(list)
@@ -641,7 +674,25 @@ def settings_page(request: Request, saved: int = 0, err: str = ""):
     return templates.TemplateResponse(request, "settings.html", {
         "page": "settings", "groups": dict(groups), "saved": saved, "err": err, "size": size,
         "hist_days": hist[0] or 0, "hist_from": hist[1], "hist_rows": hist[2] or 0,
-        "boxes": len(zero_boxes), "box_ship": ship, "box_cards": cards, "preview": preview})
+        "boxes": len(zero_boxes), "box_ship": ship, "box_cards": cards, "preview": preview,
+        "board": board, "sets": sets})
+
+
+@app.post("/settings/sets")
+async def settings_sets(request: Request):
+    """Release dates typed for recent sets (empty = not known)."""
+    form = dict(await request.form())
+    with db.engine().begin() as conn:
+        for k, v in form.items():
+            if not k.startswith("rel_"):
+                continue
+            eid = int(k[4:])
+            try:
+                d = dt.date.fromisoformat(v) if v else None
+            except ValueError:
+                continue
+            conn.execute(db.expansions.update().where(db.expansions.c.id == eid).values(release_date=d))
+    return RedirectResponse("/settings?saved=1#sets", status_code=303)
 
 
 @app.post("/settings")

@@ -27,7 +27,7 @@
 {% for a in alerts %}<div class="alert {{ a.level }}">{{ a.message }}</div>{% endfor %}{% endif %}
 
 {% if ideas %}
-<h2>Best buy ideas under €{{ "%.0f"|format(s.max_buy) }} <span class="quiet">· €{{ "%.2f"|format(cash) }} of your €{{ "%.0f"|format(s.cash_budget) }} budget</span></h2>
+<h2>Best buy ideas under €{{ "%.0f"|format(s.max_buy) }} <span class="quiet">· by expected profit · €{{ "%.2f"|format(cash) }} of your €{{ "%.0f"|format(s.cash_budget) }} budget</span></h2>
 {% set rows = ideas %}{% include "_ideas.html" %}
 {% else %}
 <h2>Buy ideas to have a look at</h2>
@@ -39,6 +39,10 @@ These have the profit but not the track record.</p>
 
 {% if sell_counts %}<h2>Your stock</h2>
 <p>{% for k, n in sell_counts|dictsort %}<a href="/shop#{{ k }}" class="pill">{{ KIND_LABEL.get(k, k) }}: {{ n }}</a> {% endfor %}</p>{% endif %}
+{% if n_buyouts or n_reprints %}<h2>Market warnings</h2>
+<p>{% if n_buyouts %}<a href="/buy#buyouts" class="pill">Possible buyouts today: {{ n_buyouts }}</a> {% endif %}
+{% if n_reprints %}<a href="/buy#reprints" class="pill">Reprints spotted: {{ n_reprints }}</a>{% endif %}
+<span class="quiet">Kept out of the buy ideas.</span></p>{% endif %}
 
 {% if movers %}<h2>Biggest moves this week <span class="quiet">(your stock, watchlist and recent ideas)</span></h2>
 <div class="tablewrap"><table><thead><tr><th>Card</th><th class="n">Floor</th><th class="n">7 days</th><th class="n hs">30 days</th><th class="n hs">Sold 7d</th></tr></thead><tbody>

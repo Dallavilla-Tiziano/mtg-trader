@@ -188,8 +188,11 @@ def analyse_set(exp: dict, data: dict, ctx: dict) -> dict:
     index = {k: i for i, k in enumerate(keys)}
 
     bp_by_id = {b["id"]: b for b in bps}
-    meta = {"set_name": exp.get("name") or "", "eid": eid, "bp": bp_by_id, "cats": ctx["cats"]}
+    meta = {"set_name": exp.get("name") or "", "eid": eid, "bp": bp_by_id, "cats": ctx["cats"],
+            "young_days": ctx["young_sets"].get(eid), "young_text": ctx["young_text"].get(eid)}
     sigs = signals.for_set(ladders, index, feats, competitors, meta, ctx)
+    reprints = (signals.find_reprints(bps, eid, meta["set_name"], ctx["cats"], ctx["known_bp_ids"],
+                                      ctx["names"], day) if ctx["bp_counts"].get(eid) != len(bps) else [])
     tracked = signals.tracked_rows(ladders, index, feats, hist, meta, ctx)
     outcomes = signals.outcomes_for_set(ladders, bp_by_id, ctx)
 
@@ -204,7 +207,7 @@ def analyse_set(exp: dict, data: dict, ctx: dict) -> dict:
                      "collector_number": str((b.get("fixed_properties") or {}).get("collector_number") or "")[:20],
                      "rarity": str((b.get("fixed_properties") or {}).get("mtg_rarity") or "")[:30]}
                     for b in bps], where=db.blueprints.c.expansion_id == eid)
-    return {"eid": eid, "signals": sigs, "tracked": tracked, "outcomes": outcomes,
+    return {"eid": eid, "signals": sigs, "tracked": tracked, "outcomes": outcomes, "reprints": reprints,
             "competitors": dict(competitors),
             "n_offers": n_offers, "n_zero": n_zero, "own": own, "n_items": len(ladders),
             "sold_total": int(sum(sold.values()))}
@@ -229,6 +232,23 @@ def run(limit_sets: int | None = None, workers: int = 4, source=None, day: dt.da
                       if r.date >= day - dt.timedelta(days=30)}
         bp_counts = dict(conn.execute(select(db.blueprints.c.expansion_id, func.count())
                                       .group_by(db.blueprints.c.expansion_id)).fetchall())
+        recent_shocks = {(r.blueprint_id, r.condition, r.language, r.foil) for r in conn.execute(
+            select(db.signals).where(db.signals.c.kind == "buyout", db.signals.c.date >= day - dt.timedelta(days=14),
+                                     db.signals.c.date < day))}
+        known_exps = {r.id: r for r in conn.execute(select(db.expansions))}
+        # card name -> older sets that have it, to spot reprints. Older = before the app or seen 90+ days ago,
+        # so companion products of the same release (collector editions, welcome decks) don't count
+        old_sets = {e.id for e in known_exps.values()
+                    if (e.first_seen is None or (day - e.first_seen).days >= 90) and not signals.is_minor_product(e.name)}
+        names = defaultdict(set)
+        known_bp_ids = set()
+        for bid, name, eid_, cat in conn.execute(select(db.blueprints.c.id, db.blueprints.c.name,
+                                                        db.blueprints.c.expansion_id, db.blueprints.c.category)):
+            known_bp_ids.add(bid)
+            if cat == "Single Card" and name and eid_ in old_sets:
+                names[name].add(eid_)
+        rp_rows = conn.execute(select(db.reprints).where(
+            db.reprints.c.first_seen >= day - dt.timedelta(days=s["reprint_days"]))).fetchall()
 
     me = src.me()
     cat_list, exps = src.catalog()
@@ -245,11 +265,30 @@ def run(limit_sets: int | None = None, workers: int = 4, source=None, day: dt.da
     for r in past:
         past_by_bp[r.blueprint_id].append(r)
 
+    # young sets: no buy ideas until their prices settle
+    young, young_text = {}, {}
+    for e in exps:
+        k = known_exps.get(e["id"])
+        if k is not None:
+            start, typed = (k.release_date, True) if k.release_date else (k.first_seen, False)
+        else:
+            start, typed = (None if not known_exps else day), False      # empty table: first run, sets are old
+        if start is None:
+            continue
+        age = (day - start).days
+        if age < s["new_set_weeks"] * 7:
+            young[e["id"]] = age
+            if typed:
+                young_text[e["id"]] = (f"comes out in {-age} days" if age < 0 else f"came out {age} days ago")
+            else:
+                young_text[e["id"]] = "appeared on CardTrader today" if age == 0 else f"appeared on CardTrader {age} days ago"
+
     tracked_keys = inv_keys | watch | bask | recent_sig | set(book.lots)
     ctx = {"me": me, "s": s, "day": day, "dry_run": dry_run, "engine": eng, "cats": cats,
            "inv_keys": inv_keys, "inv_by_bp": signals.ByBlueprint(inv_by_key.items()), "book": book,
            "past_by_bp": past_by_bp, "tracked_by_bp": signals.ByBlueprint((k, None) for k in tracked_keys),
-           "bp_counts": bp_counts}
+           "bp_counts": bp_counts, "recent_shocks": recent_shocks, "young_sets": young, "young_text": young_text,
+           "known_bp_ids": known_bp_ids, "names": names}
 
     lock = threading.Lock()
     results, errors = [], []
@@ -284,27 +323,50 @@ def run(limit_sets: int | None = None, workers: int = 4, source=None, day: dt.da
     shop_rows, alert_rows = shop_check(inventory, competitors, own_visible, day, exp_names, s, book)
     sigs += signals.undercut_rows(shop_rows, day)
 
+    # reprints: recent ones from the database plus today's
+    new_reprints = [x for r in results for x in r["reprints"]]
+    reprinted = {}
+    for r in [x._mapping for x in rp_rows] + new_reprints:
+        d = reprinted.setdefault(r["name"], {"set_name": r["set_name"], "first_seen": r["first_seen"], "new_ids": set()})
+        d["new_ids"].add(r["blueprint_id"])
+        if r["first_seen"] < d["first_seen"]:
+            d["first_seen"], d["set_name"] = r["first_seen"], r["set_name"]
+    sigs, n_reprint_dropped = signals.drop_reprinted(sigs, reprinted)
+    sigs += signals.reprint_rows(shop_rows, reprinted)
+
     with eng.begin() as conn:
         hist_days = conn.execute(select(func.count(distinct(db.price_days.c.date)))).scalar() or 0
         stats = {"date": day, "sets": len(results), "offers": sum(r["n_offers"] for r in results),
                  "zero_offers": sum(r["n_zero"] for r in results), "items": sum(r["n_items"] for r in results),
                  "candidates": sum(1 for x in sigs if x["side"] == "buy"), "my_offers_visible": own_visible,
                  "history_days": hist_days, "signals": len(sigs)}
-        alert_rows += housekeeping_alerts(conn, day, hist_days)
+        alert_rows += housekeeping_alerts(conn, day, hist_days, s)
         if not dry_run:
             conn.execute(db.market_stats.delete().where(db.market_stats.c.date == day))
             conn.execute(db.market_stats.insert(), [stats])
-            db.replace_rows(conn, db.expansions, [{"id": e["id"], "code": e.get("code"), "name": e.get("name")}
-                                                  for e in exps])
+            for e in exps:              # keep first_seen and typed release dates
+                k = known_exps.get(e["id"])
+                if k is None:
+                    conn.execute(db.expansions.insert(), [{"id": e["id"], "code": e.get("code"), "name": e.get("name"),
+                                                           "first_seen": day if known_exps else None}])
+                elif (k.code, k.name) != (e.get("code"), e.get("name")):
+                    conn.execute(db.expansions.update().where(db.expansions.c.id == e["id"])
+                                 .values(code=e.get("code"), name=e.get("name")))
+            for x in new_reprints:
+                conn.execute(db.reprints.delete().where(db.reprints.c.blueprint_id == x["blueprint_id"]))
+                conn.execute(db.reprints.insert(), [x])
             db.replace_rows(conn, db.signals, [dict(x, date=day) for x in sigs], where=db.signals.c.date == day)
             conn.execute(db.signals.delete().where(db.signals.c.date < day - dt.timedelta(days=180)))
             db.replace_rows(conn, db.outcomes, [dict(x, checked_on=day) for x in outcome_rows])
             db.replace_rows(conn, db.tracked, [dict(x, date=day) for x in tracked_rows])
+            score_forecasts(conn, day, tracked_rows)
             conn.execute(db.price_history.delete())           # replaced by price_days
             db.replace_rows(conn, db.shop_check, shop_rows)
             db.replace_rows(conn, db.alerts, alert_rows, where=db.alerts.c.date == day)
 
-    stats.update(seconds=round(time.time() - t0), errors=len(errors), tracked=len(tracked_rows))
+    stats.update(seconds=round(time.time() - t0), errors=len(errors), tracked=len(tracked_rows),
+                 reprints_new=len(new_reprints), reprint_ideas_hidden=n_reprint_dropped,
+                 buyouts=sum(1 for x in sigs if x["kind"] == "buyout"), young_sets=len(young))
     print(json.dumps({k: str(v) for k, v in stats.items()}), flush=True)
     for e in errors[:10]:
         print("error", e, file=sys.stderr)
@@ -313,8 +375,33 @@ def run(limit_sets: int | None = None, workers: int = 4, source=None, day: dt.da
     return stats
 
 
-def housekeeping_alerts(conn, day, hist_days):
+def score_forecasts(conn, day, tracked_rows):
+    """Compare projections that came due with today's price, then save today's projections."""
+    from sqlalchemy import bindparam
+    f = db.forecasts.c
+    now = {(t["blueprint_id"], t["condition"], t["language"], t["foil"]): t["floor"] for t in tracked_rows}
+    due = conn.execute(select(db.forecasts).where(f.target_date <= day, f.scored_on.is_(None))).fetchall()
+    upd = [{"m": r.made_on, "b": r.blueprint_id, "c": r.condition, "l": r.language, "fo": r.foil,
+            "a": now[(r.blueprint_id, r.condition, r.language, r.foil)]}
+           for r in due if now.get((r.blueprint_id, r.condition, r.language, r.foil))]
+    if upd:
+        conn.execute(db.forecasts.update().where(and_(
+            f.made_on == bindparam("m"), f.blueprint_id == bindparam("b"), f.condition == bindparam("c"),
+            f.language == bindparam("l"), f.foil == bindparam("fo"))).values(actual=bindparam("a"), scored_on=day), upd)
+    rows = [{"made_on": day, "blueprint_id": t["blueprint_id"], "condition": t["condition"], "language": t["language"],
+             "foil": t["foil"], "target_date": day + dt.timedelta(days=14), "last_price": t["floor"],
+             "mid": t["forecast_14d"], "low": t["forecast_low"], "high": t["forecast_high"]}
+            for t in tracked_rows if t.get("forecast_14d") and t.get("floor")]
+    db.replace_rows(conn, db.forecasts, rows, where=f.made_on == day)
+    conn.execute(db.forecasts.delete().where(f.made_on < day - dt.timedelta(days=60)))
+
+
+def housekeeping_alerts(conn, day, hist_days, s=None):
     out = []
+    if s and dt.date(2027, 1, 1) <= day < dt.date(2027, 2, 1) and abs(s["zero_fee_rate"] - 0.07) < 1e-9:
+        out.append({"date": day, "kind": "fee_check", "level": "info",
+                    "message": "Your 7% Zero fee was guaranteed until 31 December 2026. Check the fee page on CardTrader "
+                               "and, if it changed (for example to 7.3%), update it in Settings."})
     size = db.size_mb(conn)
     if size is not None and size > 400:
         out.append({"date": day, "kind": "db_size", "level": "high" if size > 470 else "info",
