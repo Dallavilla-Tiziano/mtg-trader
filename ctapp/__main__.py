@@ -9,7 +9,7 @@ import argparse
 import datetime as dt
 import json
 
-from . import db, digest, market, orders
+from . import db, digest, orders
 
 
 def main():
@@ -31,6 +31,7 @@ def main():
         if a.job in ("orders", "all"):
             info["orders"] = orders.sync()
         if a.job in ("market", "all"):
+            from . import market          # needs numpy: only the market scan installs it
             src = None
             if a.from_dir:
                 src = market.ReplaySource(a.from_dir, a.catalog, a.inventory, a.me, a.blueprints_from)
