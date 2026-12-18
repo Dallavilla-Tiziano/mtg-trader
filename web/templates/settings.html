@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Settings</h1>
-{% if saved %}<div class="alert">Saved. The website uses the new values now; buy ideas and signals change with the next daily scan.</div>{% endif %}
+{% if saved %}<div class="alert">Saved. The website uses the new values now; the best buy ideas follow at the next hourly check, all ideas and signals at the next daily scan.</div>{% endif %}
 {% if err %}<div class="alert high">{{ err }}</div>{% endif %}
 <form method="post" action="/settings">
 <div class="grid2 settings">
@@ -10,8 +10,9 @@
 {% for f in fields %}<label class="f" for="{{ f.key }}">{{ f.label }}{% if f.changed %} <span class="pill">changed</span>{% endif %}</label>
 <input id="{{ f.key }}" name="{{ f.key }}" value="{{ f.value }}" style="width:100%">
 <div class="help">{{ f.help }}{% if f.changed %} Default: {{ f.default }}.{% endif %}
-{% if f.key == 'ship_in_per_card' and boxes %}<br><b>Your last {{ boxes }} Zero boxes</b>: €{{ "%.2f"|format(box_ship) }} shipping for {{ box_cards }} cards,
-about €{{ "%.2f"|format(box_ship / box_cards if box_cards else 0) }} per card.{% endif %}</div>
+{% if f.key == 'cards_per_box' and box_sizes %}<br><b>Your last {{ box_sizes|length }} Zero boxes</b> held {{ box_sizes|join(", ") }} cards.
+Now: €{{ "%.2f"|format(s.ship_in_per_card) }} a card in each buy idea.{% endif %}
+{% if f.key == 'zero_box_eur' and box_prices %}<br>Your last 3 boxes cost {% for p in box_prices %}€{{ "%.2f"|format(p) }}{{ " or " if not loop.last }}{% endfor %} each.{% endif %}</div>
 {% endfor %}</div>
 {% endfor %}
 </div>

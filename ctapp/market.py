@@ -93,6 +93,8 @@ def build_ladders(prods: dict, ctx: dict):
     ladders = defaultdict(list)       # key -> [(shown, qty, seller, country)]
     competitors = defaultdict(list)   # your listing key -> other sellers' shown prices
     today_offers = {}                 # offer id -> (key, qty, seller)
+    direct = defaultdict(list)        # key -> [(shown, qty, seller, country, username)]: sellers outside Zero
+    direct_set = ctx["s"].get("direct_set") or set()
     n_offers = n_zero = own = 0
     for bid, offers in prods.items():
         b = int(bid)
@@ -106,7 +108,12 @@ def build_ladders(prods: dict, ctx: dict):
             if u.get("id") == me:
                 own += 1
                 continue
-            if not u.get("can_sell_via_hub") or u.get("country_code") in slow:
+            if not u.get("can_sell_via_hub"):
+                if u.get("country_code") in direct_set:
+                    direct[k].append((o["price"]["cents"] / 100, qty, u.get("id"), u.get("country_code"),
+                                      u.get("username") or ""))
+                continue
+            if u.get("country_code") in slow:
                 continue
             n_zero += 1
             today_offers[o["id"]] = (k, qty, u.get("id"))
@@ -116,7 +123,9 @@ def build_ladders(prods: dict, ctx: dict):
                 competitors[k].append(shown)
     for lad in ladders.values():
         lad.sort(key=lambda x: x[0])
-    return ladders, competitors, today_offers, n_offers, n_zero, own
+    for lad in direct.values():
+        lad.sort(key=lambda x: x[0])
+    return ladders, competitors, today_offers, n_offers, n_zero, own, direct
 
 
 def estimate_sales(eid: int, today_offers: dict, me) -> dict:
@@ -155,7 +164,7 @@ def analyse_set(exp: dict, data: dict, ctx: dict) -> dict:
     ladders are built (big sets take gigabytes as Python objects)."""
     eid, day, s = exp["id"], ctx["day"], ctx["s"]
     bps = data.pop("bps")
-    ladders, competitors, today_offers, n_offers, n_zero, own = build_ladders(data.pop("prods"), ctx)
+    ladders, competitors, today_offers, n_offers, n_zero, own, direct = build_ladders(data.pop("prods"), ctx)
     sold = estimate_sales(eid, today_offers, ctx["me"])
     if not ctx["dry_run"]:
         _write_snapshot(eid, today_offers)
@@ -179,7 +188,7 @@ def analyse_set(exp: dict, data: dict, ctx: dict) -> dict:
 
     bp_by_id = {b["id"]: b for b in bps}
     meta = {"set_name": exp.get("name") or "", "eid": eid, "bp": bp_by_id, "cats": ctx["cats"],
-            "young_days": ctx["young_sets"].get(eid), "young_text": ctx["young_text"].get(eid)}
+            "young_days": ctx["young_sets"].get(eid), "young_text": ctx["young_text"].get(eid), "direct": direct}
     sigs = signals.for_set(ladders, index, feats, competitors, meta, ctx)
     reprints = (signals.find_reprints(bps, eid, meta["set_name"], ctx["cats"], ctx["known_bp_ids"],
                                       ctx["names"], day) if ctx["bp_counts"].get(eid) != len(bps) else [])

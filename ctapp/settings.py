@@ -19,8 +19,18 @@ FIELDS = {
                      "What the local CardTrader point charges you."),
     "cards_per_parcel": (400, int, "Costs", "Typical cards per weekly parcel",
                          "Used to spread the drop-off cost over each card."),
-    "ship_in_per_card": (0.15, float, "Costs", "Incoming Zero shipping per card (€)",
-                         "What a Zero box from the hub costs you, per card. An assumption until you set it."),
+    "zero_box_eur": (10.50, float, "Costs", "Zero box shipping to you (€)",
+                     "One shipment from the CardTrader hub, whatever the number of cards. "
+                     "Your 2026 boxes to a UPS pickup point: €10.50."),
+    "cards_per_box": (10, int, "Costs", "Cards per Zero box, for buy ideas",
+                      "Each buy idea carries the box price divided by this (€1.05 a card with the defaults). "
+                      "The basket uses the real number of cards you buy."),
+    "direct_letter_eur": (1.60, float, "Costs", "Direct buys: untracked letter (€)",
+                          "What Italian sellers usually charge (Posta 4). Allowed only for carts up to the value below."),
+    "direct_letter_max": (25.0, float, "Costs", "Direct buys: letter only up to a cart of (€)", ""),
+    "direct_tracked_eur": (7.90, float, "Costs", "Direct buys: tracked postage (€)",
+                           "What Italian sellers usually charge (Posta Raccomandata). Buy ideas use these three values; "
+                           "the basket and the hourly check use each seller's own prices."),
     # buy ideas
     "min_profit": (1.0, float, "Buy ideas", "Minimum profit per card (€)", "After every fee and shipping."),
     "min_margin": (0.15, float, "Buy ideas", "Minimum margin", "Profit as a share of what you pay (0.15 = 15%)."),
@@ -36,6 +46,10 @@ FIELDS = {
                   "Comma-separated codes (en, it, de, fr, es, pt, jp…). Empty = all."),
     "slow_countries": ("US,CA", str, "Buy ideas", "Seller countries to ignore",
                        "Zero from these countries takes weeks; your autopricer ignores them too."),
+    "direct_countries": ("IT", str, "Buy ideas", "Seller countries for direct buy ideas",
+                         "Comma-separated; empty = no direct ideas. Copies from sellers outside Zero, bought direct and "
+                         "paying their own postage. Sellers abroad charge more (other EU countries: about €2.60 by "
+                         "letter, €16 tracked); the hourly check uses each seller's real prices."),
     "cash_budget": (300.0, float, "Buy ideas", "Cash you can keep in stock (€)",
                     "The digest and Today only suggest ideas that fit in it."),
     "sell_horizon_days": (14, int, "Buy ideas", "Selling horizon (days)",
@@ -97,6 +111,8 @@ def derive(s: dict) -> dict:
     s = dict(s)
     s["drop_off_per_card"] = s["drop_off_eur"] / max(1, s["cards_per_parcel"])
     s["slow"] = {c.strip().upper() for c in s["slow_countries"].split(",") if c.strip()}
+    s["direct_set"] = {c.strip().upper() for c in s["direct_countries"].split(",") if c.strip()} - s["slow"]
+    s["ship_in_per_card"] = round(s["zero_box_eur"] / max(1, s["cards_per_box"]), 2)   # box share per idea
     s["cond_ok"] = {c.strip() for c in s["conditions"].split(",") if c.strip()} | {"-"}
     s["lang_ok"] = {c.strip() for c in s["languages"].split(",") if c.strip()}
     s["pick_sort_list"] = [k.strip() for k in s["pick_sort"].split(",") if k.strip()]

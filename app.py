@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates                       # noqa: E40
 from markupsafe import Markup                                         # noqa: E402
 from sqlalchemy import and_, desc, distinct, func, or_, select        # noqa: E402
 
-from ctapp import (charts, config, db, digest, fees, history, orders as orders_mod,  # noqa: E402
+from ctapp import (basket as basket_mod, charts, config, db, digest, fees, history, orders as orders_mod, shipping,  # noqa: E402
                    portfolio, settings as settings_mod)
 from ctapp.cardtrader import CardTrader                               # noqa: E402
 
@@ -258,7 +258,7 @@ def today(request: Request):
 
 
 # ---------- Buy ----------
-KIND_LABEL = {"underpriced": "Underpriced", "variant_gap": "Variant gap", "supply_drying": "Supply drying up",
+KIND_LABEL = {"underpriced": "Underpriced", "variant_gap": "Variant gap", "direct_buy": "Direct buy", "supply_drying": "Supply drying up",
               "sealed_oop": "Sealed going out of print", "spike": "Spike", "target_reached": "Target reached",
               "dead_stock": "Dead stock", "undercut": "Undercut", "buyout": "Possible buyout",
               "buyout_held": "Buyout on your card", "reprint": "Reprint coming", "new_set": "New set"}
@@ -466,7 +466,7 @@ def basket(request: Request):
             db.blueprints.c.id.in_([x.blueprint_id for x in entries] or [0])))}
         exps = {r.id: r.name for r in conn.execute(select(db.expansions))}
     live, errors = {}, []
-    ct = None
+    ct, me = None, None
     for bp in sorted({e.blueprint_id for e in entries}):
         try:
             ct = ct or CardTrader()
@@ -476,58 +476,22 @@ def basket(request: Request):
             errors.append(f"Card {bp}: could not read offers ({type(ex).__name__}).")
             live[bp] = []
             me = None
-    sellers = {}
-    lines = []
-    for e in entries:
-        k = (e.blueprint_id, e.condition, e.language, e.foil)
-        b = names.get(e.blueprint_id)
-        nm = b.name if b else f"Card {e.blueprint_id}"
-        zero, direct = [], []
-        for o in live.get(e.blueprint_id, []):
-            if not _usable(o) or _item_key(e.blueprint_id, o.get("properties_hash") or {}) != k:
-                continue
-            u = o.get("user") or {}
-            if u.get("id") == me:
-                continue
-            p = o["price"]["cents"] / 100
-            if e.max_price and p > e.max_price:
-                continue
-            row = (p, o.get("quantity") or 1, u.get("username") or "?", u.get("country_code") or "")
-            (zero if (u.get("can_sell_via_hub") and row[3] not in s["slow"]) else direct).append(row)
-        zero.sort()
-        direct.sort()
-        need, got = e.qty, []
-        for p, q, user, country in zero:
-            if need <= 0:
-                break
-            take = min(need, q)
-            got.append((user, country, True, p, take))
-            need -= take
-        for p, q, user, country in direct:
-            if need <= 0:
-                break
-            if country in s["slow"]:
-                continue
-            take = min(need, q)
-            got.append((user, country, False, p, take))
-            need -= take
-        for user, country, is_zero, p, take in got:
-            sl = sellers.setdefault((user, is_zero), {"user": user, "country": country, "zero": is_zero,
-                                                      "items": [], "subtotal": 0.0, "cards": 0})
-            sl["items"].append({"name": nm, "version": version(*k[1:]), "price": p, "qty": take, "bp": k[0], "k": k})
-            sl["subtotal"] += p * take
-            sl["cards"] += take
-        lines.append({"e": e, "k": k, "name": nm, "set_name": exps.get(b.expansion_id, "") if b else "",
-                      "found": e.qty - max(0, need), "missing": max(0, need),
-                      "best": zero[0][0] if zero else None})
-    groups = sorted(sellers.values(), key=lambda g: (not g["zero"], -g["subtotal"]))
-    zero_sub = sum(g["subtotal"] for g in groups if g["zero"])
-    zero_cards = sum(g["cards"] for g in groups if g["zero"])
-    direct_sub = sum(g["subtotal"] for g in groups if not g["zero"])
-    total = zero_sub + zero_cards * s["ship_in_per_card"] + direct_sub
-    return templates.TemplateResponse(request, "basket.html", {
-        "page": "basket", "lines": lines, "groups": groups, "zero_sub": zero_sub, "zero_cards": zero_cards,
-        "direct_sub": direct_sub, "total": total, "s": s, "errors": errors})
+    ct = ct or CardTrader()
+    look = shipping.Lookup(db.engine(), ct)
+    try:
+        res = basket_mod.plan(entries, live, s, me, lambda u, n, sub: look.postage(u, n, sub, s))
+    except Exception as ex:          # a shipping lookup failing must not hide the basket
+        errors.append(f"Could not plan the basket ({type(ex).__name__}).")
+        res = basket_mod.plan(entries, live, s, me, lambda u, n, sub: (*shipping.usual(s, sub), False))
+    for ln in res["lines"]:
+        b = names.get(ln["k"][0])
+        ln["name"] = b.name if b else f"Card {ln['k'][0]}"
+        ln["set_name"] = exps.get(b.expansion_id, "") if b else ""
+    nm = {ln["k"]: ln["name"] for ln in res["lines"]}
+    for g in res["groups"]:
+        for it in g["items"]:
+            it.update({"name": nm.get(it["k"], ""), "version": version(*it["k"][1:]), "bp": it["k"][0]})
+    return templates.TemplateResponse(request, "basket.html", {"page": "basket", "s": s, "errors": errors, **res})
 
 
 # ---------- Orders ----------
@@ -689,16 +653,16 @@ def settings_page(request: Request, saved: int = 0, err: str = ""):
         preview = digest.build(conn)
         board = market_board(conn)
         sets = conn.execute(select(db.expansions).order_by(desc(db.expansions.c.id)).limit(40)).fetchall()
-    ship = sum(o.shipping or 0 for o in zero_boxes)
-    cards = sum(o.cards or 0 for o in zero_boxes)
+    box_sizes = sorted(o.cards or 0 for o in zero_boxes)
+    box_prices = sorted({round(o.shipping or 0, 2) for o in zero_boxes[:3]})
     groups = defaultdict(list)
     for k, (default, typ, group, label, help_) in settings_mod.FIELDS.items():
         groups[group].append({"key": k, "label": label, "help": help_, "value": s[k], "default": default,
                               "changed": s[k] != default})
     return templates.TemplateResponse(request, "settings.html", {
-        "page": "settings", "groups": dict(groups), "saved": saved, "err": err, "size": size,
+        "page": "settings", "groups": dict(groups), "saved": saved, "err": err, "size": size, "s": s,
         "hist_days": hist[0] or 0, "hist_from": hist[1], "hist_rows": hist[2] or 0,
-        "boxes": len(zero_boxes), "box_ship": ship, "box_cards": cards, "preview": preview,
+        "box_sizes": box_sizes, "box_prices": box_prices, "preview": preview,
         "board": board, "sets": sets})
 
 

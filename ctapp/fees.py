@@ -128,7 +128,7 @@ def profit_lines(buy_shown: float, resale_listing: float, s: dict) -> list[tuple
     fee = zero_fee(resale_listing, s["zero_fee_rate"], s["vat"])
     lines = [("You pay the seller's price plus the Safeguard fee", -buy_shown),
              (f"  of which Safeguard fee (buyer side)", -sg),
-             ("Incoming Zero shipping, per card", -s["ship_in_per_card"]),
+             (f"Share of the €{s['zero_box_eur']:.2f} Zero box ({s['cards_per_box']} cards a box)", -s["ship_in_per_card"]),
              ("You resell at (your autopricer's price)", resale_listing),
              (f"Zero fee {s['zero_fee_rate']*100:.1f}% + VAT {s['vat']*100:.0f}%, at least €0.01", -fee),
              ("Share of the drop-off cost", -s["drop_off_per_card"])]

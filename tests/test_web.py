@@ -147,3 +147,10 @@ def test_gone_ideas_hidden_and_live_check_shown(client):
     today = client.get("/").text
     assert "Buy ideas checked live" in today and "1 gone since the scan" in today
 
+
+def test_basket_page_counts_the_box_once(client):
+    client.post("/basket/add", data={"blueprint_id": 5, "condition": "Near Mint", "language": "en", "foil": "nonfoil",
+                                     "qty": 2})
+    page = client.get("/basket").text
+    assert "Zero box" in page and "+ €10.50 box shipping" in page and "Profit after all shipping" in page
+

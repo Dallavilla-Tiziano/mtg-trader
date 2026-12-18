@@ -2,9 +2,11 @@
 {% block body %}
 <h1>Buy ideas <span class="quiet">{{ date or "" }}</span></h1>
 <p class="quiet">Prices are what buyers see (Safeguard fee included), from CardTrader Zero sellers outside
-{{ s.slow_countries }}. Profit is after the Zero fee ({{ "%.2f"|format(s.zero_fee_rate*(1+s.vat)*100) }}% with VAT),
-€{{ "%.2f"|format(s.ship_in_per_card) }} incoming shipping per card and the drop-off share; you resell at your
-autopricer's price.</p>
+{{ s.slow_countries }} (and, for direct buys, sellers outside Zero in {{ s.direct_countries or "no country" }}).
+Profit is after the Zero fee ({{ "%.2f"|format(s.zero_fee_rate*(1+s.vat)*100) }}% with VAT), incoming shipping and the
+drop-off share; you resell at your autopricer's price. Incoming shipping: €{{ "%.2f"|format(s.ship_in_per_card) }} a card
+for Zero buys (a €{{ "%.2f"|format(s.zero_box_eur) }} box shared by {{ s.cards_per_box }} cards, see Settings), the seller's
+postage for direct buys. The basket counts the real box and postage.</p>
 <p>{% if recheck %}<b>Checked live at {{ recheck.at.strftime("%H:%M") }} UTC</b>: the best {{ recheck.checked }} ideas are looked up on
 CardTrader every hour; {{ gone|length }} gone since the morning scan are hidden (<a href="#gone">list</a>).
 Ideas further down the list are not checked: open the card before buying.
@@ -12,6 +14,9 @@ Ideas further down the list are not checked: open the card before buying.
 <details><summary>What the signals and confidence mean</summary><ul>
 <li><b>Underpriced</b>: the cheapest copy can be resold at your autopricer's price for a profit, on a steady ladder priced by at least 3 different sellers.</li>
 <li><b>Variant gap</b>: a Near Mint copy cheaper than the cheapest Slightly Played, or a foil cheaper than the non-foil.</li>
+<li><b>Direct buy</b>: the cheapest copy is from a seller outside Zero in {{ s.direct_countries or "(no country set)" }}; bought direct,
+with its postage (usually €{{ "%.2f"|format(s.direct_letter_eur) }} by letter up to €{{ "%.0f"|format(s.direct_letter_max) }}, else
+€{{ "%.2f"|format(s.direct_tracked_eur) }} tracked), it costs less than a Zero copy with its share of a box.</li>
 <li><b>Supply drying up</b>: copies on sale falling for a week while the price and sales rise. Speculative.</li>
 <li><b>Sealed going out of print</b>: a sealed product getting dearer while fewer copies are on sale. Long hold.</li>
 <li><b>Sells</b>: the chance that a copy you list at your autopricer's price sells within {{ s.sell_horizon_days }} days,
@@ -51,7 +56,7 @@ mixed with the set's average while history is short). Ideas are ranked by <b>exp
 <span class="s2">{{ c.set_name }} · {{ version(c.condition, c.language, c.foil) }}</span>
 <span class="s2 ps">{{ KIND_LABEL.get(c.kind, c.kind) }} · {{ c.confidence }} confidence</span></td>
 <td class="hs" data-v="{{ c.score }}">{{ KIND_LABEL.get(c.kind, c.kind) }}<span class="s2"><span class="pill {{ c.confidence }}">{{ c.confidence }}</span></span></td>
-<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}<span class="s2">{{ c.qty }} × {{ c.seller_country or "" }}</span>{% if c.live == "changed" and c.scan_price and (c.scan_price - c.price)|abs > 0.004 %}<span class="s2 nw" title="Buy price at the morning scan; the live check found a new one">was €{{ "%.2f"|format(c.scan_price) }}</span>{% endif %}</td>
+<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}<span class="s2">{{ c.qty }} × {{ c.seller_country or "" }}{{ " direct" if c.kind == "direct_buy" }}</span>{% if c.live == "changed" and c.scan_price and (c.scan_price - c.price)|abs > 0.004 %}<span class="s2 nw" title="Buy price at the morning scan; the live check found a new one">was €{{ "%.2f"|format(c.scan_price) }}</span>{% endif %}</td>
 <td class="n hs" data-v="{{ c.target }}">€{{ "%.2f"|format(c.target) }}</td>
 <td class="n {{ 'good' if c.profit > 0 else 'bad' }}" data-v="{{ c.profit }}">{{ c.profit|eur }}<span class="s2">{{ "%.0f"|format(c.margin*100) }}%</span></td>
 <td class="n" data-v="{{ c.exp_profit or 0 }}">{% if c.sell_chance is not none %}{{ "%.0f"|format(c.sell_chance*100) }}%<span class="s2 nw" title="Expected profit: profit × chance of selling">exp. {{ c.exp_profit|eur }}</span>{% else %}<span class="quiet">?</span>{% endif %}</td>

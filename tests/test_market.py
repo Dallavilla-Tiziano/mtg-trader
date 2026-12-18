@@ -24,11 +24,16 @@ def eng(tmp_path):
     return e
 
 
+def OLD_SHIPPING(**kw):
+    """Settings with €0.15 a card of Zero shipping (a €1.50 box for 10 cards), as these tests were written for."""
+    return settings.derive(dict(settings.defaults(), zero_box_eur=1.5, cards_per_box=10, **kw))
+
+
 def make_ctx(eng, day=DAY, inventory=(), book=None, tracked=()):
     inv_by_key = {}
     for p in inventory:
         inv_by_key.setdefault(market.item_key(p["blueprint_id"], p["properties_hash"]), []).append(p)
-    return {"me": 999, "s": settings.derive(settings.defaults()), "day": day, "dry_run": False, "engine": eng,
+    return {"me": 999, "s": OLD_SHIPPING(), "day": day, "dry_run": False, "engine": eng,
             "cats": {1: "Single Card", 2: "Sealed"}, "inv_keys": set(inv_by_key),
             "inv_by_bp": signals.ByBlueprint(inv_by_key.items()), "book": book or portfolio.Book(),
             "past_by_bp": {}, "tracked_by_bp": signals.ByBlueprint((k, None) for k in tracked), "bp_counts": {},

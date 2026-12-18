@@ -59,7 +59,12 @@ signals = Table("signals", meta,
     Column("sell_chance", Float),                    # chance a copy listed at target sells within the horizon
     Column("days_to_sell", Float), Column("exp_profit", Float), Column("ahead", Integer),
     # hourly live re-check of buy ideas: ok | changed | gone, when, and the buy price the scan found
-    Column("live", String(10)), Column("checked_at", DateTime), Column("scan_price", Float))
+    Column("live", String(10)), Column("checked_at", DateTime), Column("scan_price", Float),
+    Column("seller", String(100)))                   # direct buys: the seller to buy from
+
+# Sellers' shipping options to you (CardTrader /shipping_methods), kept a week
+seller_shipping = Table("seller_shipping", meta,
+    Column("username", String(100), primary_key=True), Column("fetched_at", DateTime), Column("methods", Text))
 
 # New printings of existing cards, spotted in CardTrader's catalog
 reprints = Table("reprints", meta,
@@ -193,6 +198,8 @@ def engine():
 def replace_rows(conn, table, rows, where=None, chunk=2000):
     """Delete rows matching `where` (all rows if None), then insert `rows` in chunks."""
     conn.execute(delete(table).where(where) if where is not None else delete(table))
+    keys = set().union(*rows) if rows else set()          # rows built in different places may miss a column
+    rows = [r if len(r) == len(keys) else {k: r.get(k) for k in keys} for r in rows]
     for i in range(0, len(rows), chunk):
         if rows[i:i + chunk]:
             conn.execute(insert(table), rows[i:i + chunk])

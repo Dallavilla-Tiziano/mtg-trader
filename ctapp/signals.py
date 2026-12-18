@@ -33,7 +33,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 
-from . import fees, history
+from . import fees, history, shipping
 
 
 def _nan(x) -> bool:
@@ -95,7 +95,7 @@ def _row(kind, side, k, meta, **kw):
          "category": meta["cats"].get(bp.get("category_id"), ""),
          "price": None, "qty": None, "target": None, "profit": None, "margin": None, "cash": None,
          "offers": None, "confidence": "low", "score": 0, "seller_country": None, "detail": "",
-         "sell_chance": None, "days_to_sell": None, "exp_profit": None, "ahead": None}
+         "sell_chance": None, "days_to_sell": None, "exp_profit": None, "ahead": None, "seller": None}
     r.update(kw)
     for f in ("price", "target", "profit", "cash"):
         if r[f] is not None:
@@ -139,6 +139,42 @@ def underpriced_rule(lad: list, s: dict):
     resale = fees.autopricer_listing(remaining[:3])
     p, m = flip_for(s)(floor, resale)
     return (floor, fq, resale, p, m) if profit_ok(p, m, s) else None
+
+
+def direct_rule(dlad: list, zlad: list, s: dict, postage=None):
+    """The cheapest copy from a seller outside Zero, bought direct with its own postage, costs less than the
+    cheapest Zero copy with its share of a box, and resells through Zero at your autopricer's price on a steady
+    ladder priced by at least 3 sellers. `dlad` = [(shown, qty, seller, country, username), ...] by price;
+    `postage` = (price, method, tracked) for one card, or None for your usual postage.
+    Returns (price, qty, resale, profit, margin, postage, username, country) or None."""
+    if not dlad or len(zlad) < s["min_offers"]:
+        return None
+    prices = [x[0] for x in zlad]
+    if prices[4] / prices[0] > s["max_spread"] or len({x[2] for x in zlad[:5]}) < 3:
+        return None
+    price, qty, _, country, user = dlad[0][:5]
+    post = postage or shipping.usual(s, price)
+    if price + post[0] >= prices[0] + s["ship_in_per_card"]:
+        return None                       # buying through Zero is as cheap: the other ideas cover it
+    resale = fees.autopricer_listing(prices[:3])
+    landed = price + post[0]
+    p = fees.net_from_sale(resale, s["drop_off_per_card"], s["zero_fee_rate"], s["vat"]) - landed
+    m = p / landed
+    return (price, qty, resale, p, m, post, user, country) if profit_ok(p, m, s) else None
+
+
+def postage_text(post) -> str:
+    price, name, tracked = post[:3]
+    kind = "tracked" if tracked else "untracked"
+    if name.startswith("usual"):
+        return f"€{price:.2f} postage (the usual Italian {kind} price)"
+    return f"€{price:.2f} postage ({name.strip()}, {kind})"
+
+
+def direct_text(r, zlad) -> str:
+    price, _, resale, _, _, post, user, country = r
+    return (f"Cheapest copy is from {user} ({country}), a seller outside Zero: €{price:.2f} + {postage_text(post)}. "
+            f"Zero sellers start at €{zlad[0][0]:.2f}; you would list at €{resale:.2f}.")
 
 
 def variant_other(k, ladders: dict):
@@ -269,6 +305,21 @@ def for_set(ladders: dict, index: dict, feats: dict, competitors: dict, meta: di
                             seller_country=lad[0][3], **strip(x),
                             detail=f"Cheapest {why} copy costs €{other_floor:.2f}; this one €{price:.2f}. "
                                    f"Resale counted just under the {why} price: €{resale:.2f}." + sell_note(x)))
+
+    # direct buys: a seller outside Zero, with its own postage
+    taken = {(r["blueprint_id"], r["condition"], r["language"], r["foil"]) for r in out if r["side"] == "buy"}
+    for k, dlad in (meta.get("direct") or {}).items():
+        zlad = ladders.get(k)
+        if not zlad or k in taken or k in blocked or not _accepted(k, s):
+            continue
+        d = direct_rule(dlad, zlad, s)
+        if d:
+            price, qty, resale, p, m, post, user, country = d
+            c, sc = conf(k)
+            x = selling(k, zlad, resale)
+            out.append(_row("direct_buy", "buy", k, meta, price=price, qty=qty, target=resale, profit=p, margin=m,
+                            cash=price + post[0], offers=len(zlad), confidence=c, score=sc, seller_country=country,
+                            seller=user, **strip(x), detail=direct_text(d, zlad) + sell_note(x)))
 
     # trends: need history
     for k, lad in ladders.items():

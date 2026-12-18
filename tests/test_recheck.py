@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from ctapp import __main__ as cli, config, db, recheck
+from ctapp import __main__ as cli, config, db, recheck, settings
 
 TODAY = dt.date.today()
 
@@ -39,6 +39,7 @@ def eng(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "_engine", None)
     e = db.engine()
     with e.begin() as c:
+        settings.save(c, {"zero_box_eur": 1.5, "cards_per_box": 10})     # €0.15 a card, as the numbers below
         rows = []
         for bp in (1, 2, 3, 4):
             rows.append({"date": TODAY, "kind": "underpriced", "side": "buy", "blueprint_id": bp, "condition": "Near Mint",
@@ -119,3 +120,35 @@ def test_scanned_today_writes_github_output(eng, tmp_path, monkeypatch, capsys):
     cli.scanned_today()
     assert out.read_text().strip() == "skip=true"
     assert "already ran" in capsys.readouterr().out
+
+
+def test_recheck_direct_buy_uses_the_sellers_real_postage(eng):
+    from tests.test_shipping import LETTER, TRACKED, ZERO_LADDER
+    with eng.begin() as c:
+        c.execute(db.signals.delete())
+        c.execute(db.signals.insert(), [{
+            "date": TODAY, "kind": "direct_buy", "side": "buy", "blueprint_id": 9, "condition": "Near Mint",
+            "language": "en", "foil": "nonfoil", "name": "Card 9", "set_name": "Set", "price": 12.0, "qty": 1,
+            "target": 17.82, "profit": 2.0, "margin": 0.15, "cash": 13.6, "offers": 7, "confidence": "low",
+            "score": 1, "seller_country": "IT", "seller": "shop300", "sell_chance": None,
+            "detail": "Cheapest copy is from shop300 (IT), a seller outside Zero: €12.00 + €1.60 postage "
+                      "(the usual Italian untracked price). Zero sellers start at €17.50; you would list at €17.82."}])
+
+    def direct(oid, price, seller, name):
+        o = offer(oid, price, seller=seller, zero=False)
+        o["user"]["username"] = name
+        return o
+
+    class CT(FakeCT):
+        def shipping_methods(self, username):
+            return [LETTER, TRACKED] if username == "shop301" else [TRACKED]
+    zero = [offer(i, p) for i, p in enumerate(ZERO_LADDER)]
+    recheck.run(client=CT({9: zero + [direct(60, 11.0, 301, "shop301")]}))       # a cheaper seller with a letter
+    with eng.connect() as c:
+        r = c.execute(db.signals.select().where(db.signals.c.blueprint_id == 9)).first()
+    assert (r.live, r.price, r.seller, r.cash, r.scan_price) == ("changed", 11.0, "shop301", 12.6, 12.0)
+    assert r.detail.startswith("Cheapest copy is from shop301 (IT), a seller outside Zero: €11.00 + €1.60 postage (Posta 4, untracked)")
+
+    recheck.run(client=CT({9: zero + [direct(61, 16.5, 302, "shop302")]}))       # only tracked now: not worth it
+    with eng.connect() as c:
+        assert c.execute(db.signals.select().where(db.signals.c.blueprint_id == 9)).first().live == "gone"

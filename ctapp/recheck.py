@@ -17,7 +17,7 @@ from collections import defaultdict
 
 from sqlalchemy import and_, bindparam, func, or_, select, update
 
-from . import config, db, digest, settings as settings_mod, signals
+from . import config, db, digest, settings as settings_mod, shipping, signals
 from .cardtrader import CardTrader
 
 
@@ -33,33 +33,49 @@ def usable(o: dict) -> bool:
     return not (ph.get("altered") or ph.get("signed") or o.get("graded"))
 
 
-def live_ladders(bp: int, offers: list, me: int, slow: set) -> dict:
-    """Zero offers outside the ignored countries, by version: key -> [(shown, qty, seller, country)] by price."""
-    out = defaultdict(list)
+def live_ladders(bp: int, offers: list, me: int, slow: set, direct_set=frozenset()):
+    """Zero offers outside the ignored countries, by version: key -> [(shown, qty, seller, country)] by price;
+    and offers from sellers outside Zero in your direct-buy countries: key -> [(..., username)]."""
+    zero, direct = defaultdict(list), defaultdict(list)
     for o in offers:
         u = o.get("user") or {}
-        if not usable(o) or u.get("id") == me or not u.get("can_sell_via_hub") or u.get("country_code") in slow:
+        if not usable(o) or u.get("id") == me:
             continue
-        out[item_key(bp, o.get("properties_hash") or {})].append(
-            (o["price"]["cents"] / 100, o.get("quantity", 1) or 1, u.get("id"), u.get("country_code")))
-    for lad in out.values():
+        k = item_key(bp, o.get("properties_hash") or {})
+        row = (o["price"]["cents"] / 100, o.get("quantity", 1) or 1, u.get("id"), u.get("country_code"))
+        if not u.get("can_sell_via_hub"):
+            if u.get("country_code") in direct_set:
+                direct[k].append(row + (u.get("username") or "",))
+        elif u.get("country_code") not in slow:
+            zero[k].append(row)
+    for lad in list(zero.values()) + list(direct.values()):
         lad.sort(key=lambda x: x[0])
-    return out
+    return zero, direct
 
 
 # the first sentence of the scan's explanation, rewritten from the live offers
 UNDERPRICED_TEXT = re.compile(r"^Next offers €[\d.]+, €[\d.]+; you would list at €[\d.]+\.")
+DIRECT_TEXT = re.compile(r"^Cheapest copy is from .+?; you would list at €[\d.]+\.")
 VARIANT_TEXT = re.compile(r"^Cheapest .+? copy costs €[\d.]+; this one €[\d.]+\. Resale counted just under the .+? price: €[\d.]+\.")
 
 
-def judge(r, ladders: dict, s: dict) -> dict:
-    """New values for one idea from live ladders. {'live': 'gone'} when it no longer qualifies."""
+def judge(r, ladders: dict, s: dict, direct: dict | None = None, look=None) -> dict:
+    """New values for one idea from live ladders. {'live': 'gone'} when it no longer qualifies.
+    `look` gives a seller's real postage (shipping.Lookup) for direct buys."""
     k = (r.blueprint_id, r.condition, r.language, r.foil)
     lad = ladders.get(k) or []
     if not lad:
         return {"live": "gone"}
-    detail = r.detail
-    if r.kind == "underpriced":
+    detail, extra = r.detail, {}
+    if r.kind == "direct_buy":
+        dlad = (direct or {}).get(k) or []
+        post = look.postage(dlad[0][4], 1, dlad[0][0], s)[:3] if (dlad and look) else None
+        d = signals.direct_rule(dlad, lad, s, post)
+        res = d[:5] if d else None
+        if d:
+            detail = DIRECT_TEXT.sub(signals.direct_text(d, lad), r.detail or "", count=1)
+            extra = {"seller": d[6], "seller_country": d[7], "cash": round(d[0] + d[5][0], 2)}
+    elif r.kind == "underpriced":
         res = signals.underpriced_rule(lad, s)
         if res:
             detail = UNDERPRICED_TEXT.sub(f"Next offers €{lad[1][0]:.2f}, €{lad[2][0]:.2f}; "
@@ -78,7 +94,8 @@ def judge(r, ladders: dict, s: dict) -> dict:
     price, qty, resale, p, m = res
     new = {"price": round(price, 2), "qty": qty, "target": round(resale, 2), "profit": round(p, 2),
            "margin": round(m, 3), "cash": round(price + s["ship_in_per_card"], 2), "offers": len(lad),
-           "seller_country": lad[0][3], "detail": detail}
+           "seller_country": lad[0][3], "detail": detail, "seller": r.seller}
+    new.update(extra)
     new["exp_profit"] = round(new["profit"] * r.sell_chance, 2) if r.sell_chance is not None else None
     scan = r.scan_price if r.scan_price is not None else r.price
     new["live"] = "ok" if abs(new["price"] - (scan or 0)) < 0.005 else "changed"
@@ -101,21 +118,22 @@ def run(limit: int | None = None, client=None, now: dt.datetime | None = None) -
     rows = sorted(rows, key=lambda r: -digest.idea_value(r))[:n]
     ct = client or CardTrader()
     me = config.MY_USER_ID or (ct.info() or {}).get("user_id")
+    look = shipping.Lookup(eng, ct)
     by_bp = defaultdict(list)
     for r in rows:
         by_bp[r.blueprint_id].append(r)
     changes, counts, errors = [], defaultdict(int), 0
     for bp, group in by_bp.items():
         try:
-            ladders = live_ladders(bp, ct.blueprint_offers(bp), me, s["slow"])
+            ladders, direct = live_ladders(bp, ct.blueprint_offers(bp), me, s["slow"], s["direct_set"])
         except Exception:            # a failed lookup leaves the idea as it was; the next hour tries again
             errors += 1
             continue
         for r in group:
-            new = judge(r, ladders, s)
+            new = judge(r, ladders, s, direct, look)
             counts[new["live"]] += 1
             row = {f: getattr(r, f) for f in ("price", "qty", "target", "profit", "margin", "cash", "offers",
-                                               "seller_country", "exp_profit", "detail")}
+                                               "seller_country", "exp_profit", "detail", "seller")}
             row.update(new)
             row.update({"b_date": r.date, "b_kind": r.kind, "b_bp": r.blueprint_id, "b_cond": r.condition,
                         "b_lang": r.language, "b_foil": r.foil, "checked_at": now,
@@ -127,7 +145,7 @@ def run(limit: int | None = None, client=None, now: dt.datetime | None = None) -
             t.date == bindparam("b_date"), t.kind == bindparam("b_kind"), t.blueprint_id == bindparam("b_bp"),
             t.condition == bindparam("b_cond"), t.language == bindparam("b_lang"), t.foil == bindparam("b_foil"))
         ).values({f: bindparam(f) for f in ("price", "qty", "target", "profit", "margin", "cash", "offers",
-                                            "seller_country", "exp_profit", "detail", "live", "checked_at",
+                                            "seller_country", "exp_profit", "detail", "seller", "live", "checked_at",
                                             "scan_price")})
         with eng.begin() as conn:
             conn.execute(stmt, changes)

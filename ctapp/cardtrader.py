@@ -89,6 +89,10 @@ class CardTrader:
         data = self.get("/marketplace/products", {"blueprint_id": blueprint_id}, timeout=30)
         return data.get(str(blueprint_id), []) if isinstance(data, dict) else data
 
+    def shipping_methods(self, username: str):
+        """A seller's shipping options to your country, with prices by weight."""
+        return self.get("/shipping_methods", {"username": username}, timeout=30)
+
     def orders(self, role: str = "seller", max_pages: int = 60, page_size: int = 100):
         """Your orders as 'seller' or 'buyer', newest first."""
         out = []
