@@ -11,8 +11,9 @@ It reads; it never buys and never changes your prices.
 
 | Part | Where | When |
 | --- | --- | --- |
-| Market scan of every Magic set, price history, signals, then the morning digest | GitHub Actions, `.github/workflows/daily.yml` | every morning, or "Run workflow" |
+| Market scan of every Magic set, price history, signals, then the morning digest | GitHub Actions, `.github/workflows/daily.yml` | 01:23 Italian time, backup start at 05:23 (skipped if done), or "Run workflow" |
 | Orders as seller and buyer | GitHub Actions, `.github/workflows/orders.yml`; Vercel cron; the Refresh button | every hour, daily, on demand |
+| Live re-check of the best buy ideas (gone ones hidden) | GitHub Actions, `.github/workflows/orders.yml` | every hour |
 | Website | Vercel, `app.py`, password protected | always |
 | Data | Postgres (Neon, from Vercel's Storage tab) | |
 

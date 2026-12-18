@@ -57,7 +57,9 @@ signals = Table("signals", meta,
     Column("offers", Integer), Column("confidence", String(10)), Column("score", Integer),
     Column("seller_country", String(4)), Column("detail", Text),
     Column("sell_chance", Float),                    # chance a copy listed at target sells within the horizon
-    Column("days_to_sell", Float), Column("exp_profit", Float), Column("ahead", Integer))
+    Column("days_to_sell", Float), Column("exp_profit", Float), Column("ahead", Integer),
+    # hourly live re-check of buy ideas: ok | changed | gone, when, and the buy price the scan found
+    Column("live", String(10)), Column("checked_at", DateTime), Column("scan_price", Float))
 
 # New printings of existing cards, spotted in CardTrader's catalog
 reprints = Table("reprints", meta,

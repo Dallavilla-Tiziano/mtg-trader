@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import hmac
+import json
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -146,6 +147,25 @@ def _last_run(conn, kinds):
                         .order_by(desc(db.runs.c.started_at)).limit(1)).first()
 
 
+def _recheck(conn, ideas_date):
+    """The last hourly live re-check of these ideas: when, and how many were still there."""
+    r = _last_run(conn, ["recheck"])
+    if r is None or ideas_date is None:
+        return None
+    try:
+        info = json.loads(r.info or "{}").get("recheck") or {}
+    except ValueError:
+        return None
+    if info.get("ideas_date") != str(ideas_date) or not info.get("checked"):
+        return None
+    return {"at": r.finished_at, **info}
+
+
+def _live(r) -> bool:
+    """Not marked gone by the hourly live re-check."""
+    return r.live != "gone"
+
+
 def _keyset(conn, table):
     return {(r.blueprint_id, r.condition, r.language, r.foil) for r in conn.execute(select(table))}
 
@@ -209,6 +229,8 @@ def today(request: Request):
         d = _latest_date(conn, db.market_stats)
         stats = conn.execute(select(db.market_stats).where(db.market_stats.c.date == d)).first() if d else None
         sigs = conn.execute(select(db.signals).where(db.signals.c.date == d)).fetchall() if d else []
+        n_gone = sum(1 for r in sigs if r.side == "buy" and not _live(r))
+        sigs = [r for r in sigs if _live(r)]
         ideas, cash = digest.pick_ideas([r for r in sigs if (r.price or 0) <= s["max_buy"]], s["cash_budget"], 10,
                                         s["min_sell_chance"])
         look = [] if ideas else sorted([r for r in sigs if r.side == "buy" and (r.price or 0) <= s["max_buy"]],
@@ -231,7 +253,7 @@ def today(request: Request):
                "open_orders": _open_orders(conn), "week": _week_so_far(conn), "movers": movers,
                "basket": {"n": bask[0] or 0, "cards": bask[1] or 0},
                "market_run": _last_run(conn, ["market", "all"]), "orders_run": _last_run(conn, ["orders", "all"]),
-               "page": "today"}
+               "recheck": _recheck(conn, d), "n_gone": n_gone, "page": "today"}
     return templates.TemplateResponse(request, "today.html", ctx)
 
 
@@ -249,7 +271,9 @@ def buy(request: Request):
         s = settings_mod.load(conn)
         d = _latest_date(conn, db.signals)
         rows = conn.execute(select(db.signals).where(db.signals.c.date == d, db.signals.c.side == "buy")).fetchall() if d else []
-        rows = sorted(rows, key=lambda r: (-(r.score or 0), -digest.idea_value(r)))
+        gone = sorted([r for r in rows if not _live(r)], key=lambda r: -(r.profit or 0))
+        rows = sorted([r for r in rows if _live(r)], key=lambda r: (-(r.score or 0), -digest.idea_value(r)))
+        recheck = _recheck(conn, d)
         buyouts = conn.execute(select(db.signals).where(db.signals.c.date == d, db.signals.c.kind == "buyout")
                                .order_by(desc(db.signals.c.price))).fetchall() if d else []
         reprints = conn.execute(select(db.reprints).where(
@@ -263,7 +287,7 @@ def buy(request: Request):
         kinds[r.kind] += 1
     return templates.TemplateResponse(request, "buy.html", {
         "rows": rows, "date": d, "page": "buy", "s": s, "kinds": dict(kinds), "in_basket": in_basket,
-        "buyouts": buyouts, "reprints": reprints, "mine_names": mine_names,
+        "buyouts": buyouts, "reprints": reprints, "mine_names": mine_names, "gone": gone, "recheck": recheck,
         "has_conf": any(r.confidence in ("high", "medium") for r in rows), "hist_days": hist_days})
 
 

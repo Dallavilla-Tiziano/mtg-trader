@@ -47,6 +47,8 @@ FIELDS = {
                       "appeared on CardTrader (usually during previews, a few weeks before release)."),
     "reprint_days": (60, int, "Buy ideas", "Days to avoid a card after a reprint is spotted",
                      "Buy ideas for the card are hidden and your listings get a sell alert."),
+    "recheck_ideas": (300, int, "Buy ideas", "Buy ideas re-checked live every hour",
+                      "The best ideas by expected profit, one CardTrader lookup per card. Gone ones are hidden."),
     # sell signals
     "target_margin": (0.30, float, "Sell signals", "Target margin on cards you bought",
                       "Target reached when the net sale value is your cost plus this share."),

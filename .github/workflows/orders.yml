@@ -1,4 +1,5 @@
 name: Orders sync
+# also re-checks the best buy ideas live every hour
 
 on:
   schedule:
@@ -23,3 +24,6 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Sync your orders as seller and buyer
         run: python -m ctapp orders
+      - name: Re-check the best buy ideas live
+        if: ${{ !cancelled() }}
+        run: python -m ctapp recheck

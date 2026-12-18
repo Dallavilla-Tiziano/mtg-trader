@@ -114,6 +114,61 @@ def _f(feats, name, i):
     return None if isinstance(v, float) and math.isnan(v) else float(v)
 
 
+def flip_for(s: dict):
+    """Profit and margin of buying at `buy` (shown price) and reselling at `resale` (listing), with your costs."""
+    def flip(buy, resale):
+        return fees.flip_profit(buy, resale, s["ship_in_per_card"], s["drop_off_per_card"], s["zero_fee_rate"], s["vat"])
+    return flip
+
+
+def profit_ok(p: float, m: float, s: dict) -> bool:
+    return p >= s["min_profit"] and s["min_margin"] <= m <= s["max_margin"]
+
+
+def underpriced_rule(lad: list, s: dict):
+    """The cheapest copy can be resold at your autopricer's price for a profit, on a steady ladder priced
+    by at least 3 sellers. `lad` = [(shown, qty, seller, country), ...] sorted by price.
+    Returns (floor, qty, resale, profit, margin) or None."""
+    prices = [x[0] for x in lad]
+    if len(prices) < s["min_offers"] or prices[5] / prices[1] > s["max_spread"]:
+        return None
+    if len({x[2] for x in lad[1:6]}) < 3:
+        return None
+    floor, fq = lad[0][0], lad[0][1]
+    remaining = ([floor] if fq > 1 else []) + prices[1:]
+    resale = fees.autopricer_listing(remaining[:3])
+    p, m = flip_for(s)(floor, resale)
+    return (floor, fq, resale, p, m) if profit_ok(p, m, s) else None
+
+
+def variant_other(k, ladders: dict):
+    """The version a variant gap compares with: Slightly Played for Near Mint, else non-foil for foil."""
+    other, why = None, ""
+    if k[1] == "Near Mint":
+        other, why = ladders.get((k[0], "Slightly Played", k[2], k[3])), "Slightly Played"
+    if (other is None or len(other) < 3) and k[3] == "foil":
+        other, why = ladders.get((k[0], k[1], k[2], "nonfoil")), "non-foil"
+    return other, why
+
+
+def variant_gap_rule(k, lad: list, ladders: dict, s: dict):
+    """This version costs less than the cheapest copy of a version that should cost less.
+    Returns (price, qty, resale, profit, margin, other_floor, why) or None."""
+    if len(lad) < 3:
+        return None
+    other, why = variant_other(k, ladders)
+    if other is None or len(other) < 3 or lad[0][0] >= other[0][0]:
+        return None
+    # conservative resale: just under the cheapest copy of the other version, and never above
+    # what your autopricer would ask on this version's own ladder
+    own = ([lad[0][0]] if lad[0][1] > 1 else []) + [x[0] for x in lad[1:]]
+    resale = fees.autopricer_listing([other[0][0]])
+    if own:
+        resale = min(resale, fees.autopricer_listing(own[:3]))
+    p, m = flip_for(s)(lad[0][0], resale)
+    return (lad[0][0], lad[0][1], resale, p, m, other[0][0], why) if profit_ok(p, m, s) else None
+
+
 def for_set(ladders: dict, index: dict, feats: dict, competitors: dict, meta: dict, ctx: dict) -> list:
     s, out = ctx["s"], []
     rate, vat, ship_in, dop = s["zero_fee_rate"], s["vat"], s["ship_in_per_card"], s["drop_off_per_card"]
@@ -187,49 +242,32 @@ def for_set(ladders: dict, index: dict, feats: dict, competitors: dict, meta: di
     for k, lad in ladders.items():
         if not _accepted(k, s) or k in blocked:
             continue
-        prices = [x[0] for x in lad]
-        floor, fq = lad[0][0], lad[0][1]
-        # underpriced: buy the floor, resell at your autopricer's price
-        sellers_next = len({x[2] for x in lad[1:6]})
-        if len(prices) >= s["min_offers"] and prices[5] / prices[1] <= s["max_spread"] and sellers_next >= 3:
-            remaining = ([floor] if fq > 1 else []) + prices[1:]
-            resale = fees.autopricer_listing(remaining[:3])
-            p, m = flip(floor, resale)
-            if ok_profit(p, m):
-                c, sc = conf(k)
-                x = selling(k, lad, resale)
-                underpriced.add(k)
-                out.append(_row("underpriced", "buy", k, meta, price=floor, qty=fq, target=resale, profit=p,
-                                margin=m, cash=floor + ship_in, offers=len(prices), confidence=c, score=sc,
-                                seller_country=lad[0][3], **strip(x),
-                                detail=f"Next offers €{prices[1]:.2f}, €{prices[2]:.2f}; you would list at €{resale:.2f}."
-                                       + sell_note(x)))
+        u = underpriced_rule(lad, s)
+        if u:
+            floor, fq, resale, p, m = u
+            prices = [x[0] for x in lad]
+            c, sc = conf(k)
+            x = selling(k, lad, resale)
+            underpriced.add(k)
+            out.append(_row("underpriced", "buy", k, meta, price=floor, qty=fq, target=resale, profit=p,
+                            margin=m, cash=floor + ship_in, offers=len(prices), confidence=c, score=sc,
+                            seller_country=lad[0][3], **strip(x),
+                            detail=f"Next offers €{prices[1]:.2f}, €{prices[2]:.2f}; you would list at €{resale:.2f}."
+                                   + sell_note(x)))
 
     # variant gaps
     for k, lad in ladders.items():
-        if not _accepted(k, s) or k in underpriced or k in blocked or len(lad) < 3:
+        if not _accepted(k, s) or k in underpriced or k in blocked:
             continue
-        other, why = None, ""
-        if k[1] == "Near Mint":
-            other, why = ladders.get((k[0], "Slightly Played", k[2], k[3])), "Slightly Played"
-        if (other is None or len(other) < 3) and k[3] == "foil":
-            other, why = ladders.get((k[0], k[1], k[2], "nonfoil")), "non-foil"
-        if other is None or len(other) < 3 or lad[0][0] >= other[0][0]:
-            continue
-        # conservative resale: just under the cheapest copy of the other version, and never above
-        # what your autopricer would ask on this version's own ladder
-        own = ([lad[0][0]] if lad[0][1] > 1 else []) + [x[0] for x in lad[1:]]
-        resale = fees.autopricer_listing([other[0][0]])
-        if own:
-            resale = min(resale, fees.autopricer_listing(own[:3]))
-        p, m = flip(lad[0][0], resale)
-        if ok_profit(p, m):
+        v = variant_gap_rule(k, lad, ladders, s)
+        if v:
+            price, qty, resale, p, m, other_floor, why = v
             c, sc = conf(k)
             x = selling(k, lad, resale)
-            out.append(_row("variant_gap", "buy", k, meta, price=lad[0][0], qty=lad[0][1], target=resale, profit=p,
-                            margin=m, cash=lad[0][0] + ship_in, offers=len(lad), confidence=c, score=sc,
+            out.append(_row("variant_gap", "buy", k, meta, price=price, qty=qty, target=resale, profit=p,
+                            margin=m, cash=price + ship_in, offers=len(lad), confidence=c, score=sc,
                             seller_country=lad[0][3], **strip(x),
-                            detail=f"Cheapest {why} copy costs €{other[0][0]:.2f}; this one €{lad[0][0]:.2f}. "
+                            detail=f"Cheapest {why} copy costs €{other_floor:.2f}; this one €{price:.2f}. "
                                    f"Resale counted just under the {why} price: €{resale:.2f}." + sell_note(x)))
 
     # trends: need history

@@ -27,20 +27,10 @@ from sqlalchemy import and_, distinct, func, select
 
 from . import db, fees, history, portfolio, settings as settings_mod, signals
 from .cardtrader import CardTrader
+from .recheck import item_key, usable as _usable   # same offer filter as the hourly re-check
 from .trends import SetHistory
 
 SNAPSHOT_DIR = Path(os.environ.get("SNAPSHOT_DIR", "data/offers"))   # yesterday's offers, for sales
-
-
-def item_key(blueprint_id: int, ph: dict) -> tuple:
-    f = ph.get("mtg_foil")
-    return (blueprint_id, ph.get("condition") or "-", ph.get("mtg_language") or "-",
-            "-" if f is None else ("foil" if f else "nonfoil"))
-
-
-def _usable(o: dict) -> bool:
-    ph = o.get("properties_hash") or {}
-    return not (ph.get("altered") or ph.get("signed") or o.get("graded"))
 
 
 # ---------- where the data comes from ----------

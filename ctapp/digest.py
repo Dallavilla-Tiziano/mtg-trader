@@ -33,7 +33,7 @@ def pick_ideas(rows, budget: float, n: int, min_chance: float = 0.0):
     """Best confident buy ideas by expected profit that fit in the cash budget."""
     out, cash = [], 0.0
     for r in sorted(rows, key=lambda r: -idea_value(r)):
-        if r.confidence not in ("high", "medium") or r.side != "buy":
+        if r.confidence not in ("high", "medium") or r.side != "buy" or getattr(r, "live", None) == "gone":
             continue
         if r.sell_chance is not None and r.sell_chance < min_chance:
             continue

@@ -4,7 +4,11 @@
 <p class="quiet">Prices are what buyers see (Safeguard fee included), from CardTrader Zero sellers outside
 {{ s.slow_countries }}. Profit is after the Zero fee ({{ "%.2f"|format(s.zero_fee_rate*(1+s.vat)*100) }}% with VAT),
 €{{ "%.2f"|format(s.ship_in_per_card) }} incoming shipping per card and the drop-off share; you resell at your
-autopricer's price. Listings can be a day old: open the card before buying.</p>
+autopricer's price.</p>
+<p>{% if recheck %}<b>Checked live at {{ recheck.at.strftime("%H:%M") }} UTC</b>: the best {{ recheck.checked }} ideas are looked up on
+CardTrader every hour; {{ gone|length }} gone since the morning scan are hidden (<a href="#gone">list</a>).
+Ideas further down the list are not checked: open the card before buying.
+{% else %}<b>Not checked live yet</b>: these prices are from the morning scan and can be hours old. Open the card before buying.{% endif %}</p>
 <details><summary>What the signals and confidence mean</summary><ul>
 <li><b>Underpriced</b>: the cheapest copy can be resold at your autopricer's price for a profit, on a steady ladder priced by at least 3 different sellers.</li>
 <li><b>Variant gap</b>: a Near Mint copy cheaper than the cheapest Slightly Played, or a foil cheaper than the non-foil.</li>
@@ -47,7 +51,7 @@ mixed with the set's average while history is short). Ideas are ranked by <b>exp
 <span class="s2">{{ c.set_name }} · {{ version(c.condition, c.language, c.foil) }}</span>
 <span class="s2 ps">{{ KIND_LABEL.get(c.kind, c.kind) }} · {{ c.confidence }} confidence</span></td>
 <td class="hs" data-v="{{ c.score }}">{{ KIND_LABEL.get(c.kind, c.kind) }}<span class="s2"><span class="pill {{ c.confidence }}">{{ c.confidence }}</span></span></td>
-<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}<span class="s2">{{ c.qty }} × {{ c.seller_country or "" }}</span></td>
+<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}<span class="s2">{{ c.qty }} × {{ c.seller_country or "" }}</span>{% if c.live == "changed" and c.scan_price and (c.scan_price - c.price)|abs > 0.004 %}<span class="s2 nw" title="Buy price at the morning scan; the live check found a new one">was €{{ "%.2f"|format(c.scan_price) }}</span>{% endif %}</td>
 <td class="n hs" data-v="{{ c.target }}">€{{ "%.2f"|format(c.target) }}</td>
 <td class="n {{ 'good' if c.profit > 0 else 'bad' }}" data-v="{{ c.profit }}">{{ c.profit|eur }}<span class="s2">{{ "%.0f"|format(c.margin*100) }}%</span></td>
 <td class="n" data-v="{{ c.exp_profit or 0 }}">{% if c.sell_chance is not none %}{{ "%.0f"|format(c.sell_chance*100) }}%<span class="s2 nw" title="Expected profit: profit × chance of selling">exp. {{ c.exp_profit|eur }}</span>{% else %}<span class="quiet">?</span>{% endif %}</td>
@@ -56,6 +60,11 @@ mixed with the set's average while history is short). Ideas are ranked by <b>exp
 <td class="n">{% if k in in_basket %}<span class="quiet">In basket</span>{% else %}<button class="small" data-post="/basket/add" data-blueprint_id="{{ c.blueprint_id }}"
  data-condition="{{ c.condition }}" data-language="{{ c.language }}" data-foil="{{ c.foil }}" data-qty="1" data-done="✓" title="Add to basket">+<span class="hs"> Basket</span></button>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
+{% if gone %}<details id="gone" style="margin-top:14px"><summary><b>Gone since the scan ({{ gone|length }})</b> <span class="quiet">sold, repriced or no longer worth buying at the last live check</span></summary>
+<div class="tablewrap" style="margin:8px 0"><table class="sort"><thead><tr><th>Card</th><th class="n">Scan price</th><th class="n hs">Scan profit</th><th class="n">Checked</th></tr></thead><tbody>
+{% for c in gone %}<tr><td class="name"><a href="{{ card_url(c.blueprint_id, c.condition, c.language, c.foil) }}">{{ c.name }}</a><span class="s2">{{ c.set_name }} · {{ version(c.condition, c.language, c.foil) }}</span></td>
+<td class="n">€{{ "%.2f"|format(c.scan_price or c.price) }}</td><td class="n hs">{{ c.profit|eur }}</td><td class="n">{{ c.checked_at.strftime("%H:%M") if c.checked_at }}</td></tr>{% endfor %}
+</tbody></table></div></details>{% endif %}
 {% endblock %}
 {% block script %}<script>
 const f=()=>{const q=document.getElementById('q').value.toLowerCase(),mx=parseFloat(document.getElementById('maxp').value)||1e9,

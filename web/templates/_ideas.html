@@ -3,7 +3,7 @@
 <th class="n">Profit</th><th class="n" title="Chance a copy listed at your autopricer's price sells within the horizon">Sells</th><th class="hs">Confidence</th><th></th></tr></thead><tbody>
 {% for c in rows %}<tr><td class="name"><a href="{{ card_url(c.blueprint_id, c.condition, c.language, c.foil) }}">{{ c.name }}</a>
 <span class="s2">{{ c.set_name }} · {{ version(c.condition, c.language, c.foil) }} · {{ KIND_LABEL.get(c.kind, c.kind) }}</span></td>
-<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}</td>
+<td class="n" data-v="{{ c.price }}">€{{ "%.2f"|format(c.price) }}{% if c.live == "changed" and c.scan_price and (c.scan_price - c.price)|abs > 0.004 %}<span class="s2 nw" title="Buy price at the morning scan; the live check found a new one">was €{{ "%.2f"|format(c.scan_price) }}</span>{% endif %}</td>
 <td class="n hs" data-v="{{ c.target }}">€{{ "%.2f"|format(c.target) }}</td>
 <td class="n {{ 'good' if c.profit > 0 else 'bad' }}" data-v="{{ c.profit }}">{{ c.profit|eur }}<span class="s2">{{ "%.0f"|format(c.margin*100) }}% margin</span></td>
 <td class="n" data-v="{{ c.sell_chance or 0 }}">{% if c.sell_chance is not none %}{{ "%.0f"|format(c.sell_chance*100) }}%<span class="s2">{{ ("~%.0f days"|format(c.days_to_sell)) if c.days_to_sell and c.days_to_sell < 60 else "60+ days" }}</span>{% else %}<span class="quiet">?</span>{% endif %}</td>

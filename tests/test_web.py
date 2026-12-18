@@ -123,3 +123,27 @@ def test_buyouts_reprints_and_scoreboard_shown(client):
     assert "1 projections checked" in st and "Set release dates" in st
     r = client.post("/settings/sets", data={"rel_1": "2026-12-01"}, follow_redirects=True)
     assert 'value="2026-12-01"' in r.text
+
+
+def test_gone_ideas_hidden_and_live_check_shown(client):
+    import json
+    now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+    with db.engine().begin() as c:
+        base = {"blueprint_id": 6, "condition": "Near Mint", "language": "en", "foil": "nonfoil", "name": "Sold Card",
+                "set_name": "Test Set", "category": "Single Card", "qty": 1, "offers": 6, "seller_country": "IT",
+                "date": TODAY, "kind": "underpriced", "side": "buy", "price": 3.0, "target": 4.5, "profit": 0.8,
+                "margin": 0.25, "cash": 3.15, "confidence": "medium", "score": 3, "detail": "z",
+                "live": "gone", "checked_at": now, "scan_price": 3.0}
+        c.execute(db.signals.insert(), [base])
+        c.execute(db.signals.update().where(db.signals.c.blueprint_id == 5, db.signals.c.side == "buy")
+                  .values(live="changed", checked_at=now, scan_price=1.8))
+        c.execute(db.runs.insert(), [{"kind": "recheck", "started_at": now, "finished_at": now, "status": "ok",
+                                      "info": json.dumps({"recheck": {"ideas_date": str(TODAY), "checked": 2, "ok": 0,
+                                                                      "changed": 1, "gone": 1}})}])
+    page = client.get("/buy").text
+    assert "Checked live at" in page and "Gone since the scan (1)" in page and "was €1.80" in page
+    main_table = page.split('id="t"')[1].split("</table>")[0]
+    assert "Sold Card" not in main_table and "Test Card" in main_table
+    today = client.get("/").text
+    assert "Buy ideas checked live" in today and "1 gone since the scan" in today
+

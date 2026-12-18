@@ -55,5 +55,6 @@ These have the profit but not the track record.</p>
 
 <p class="quiet">Market data: {{ market_run.finished_at.strftime("%d %b %H:%M") ~ " UTC" if market_run else "never" }}.
 Orders: {{ orders_run.finished_at.strftime("%d %b %H:%M") ~ " UTC" if orders_run else "never" }}.
-Listings on CardTrader can be up to a day old: check the live price before you buy.</p>
+{% if recheck %}Buy ideas checked live: {{ recheck.at.strftime("%d %b %H:%M") }} UTC, every hour{{ (" (" ~ n_gone ~ " gone since the scan, hidden)") if n_gone }}.
+{% else %}Buy ideas not checked live yet: check the live price before you buy.{% endif %}</p>
 {% endblock %}
